@@ -11,6 +11,7 @@ import {
    FiAlertCircle,
    FiBarChart2,
    FiDollarSign,
+   FiInfo,
    FiPercent,
    FiTarget,
    FiArrowUp,
@@ -18,89 +19,25 @@ import {
    FiMinus,
 } from "react-icons/fi";
 import LoadingSpinner from "@/app/components/LoadingSpinner";
-import { formatMoney, parseMoney } from "../../../utils/format";
+import { formatMoney } from "../../../utils/format";
 import { getAppDateString } from "../../../utils/datetime";
-
-const MESES = [
-   "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-   "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"
-];
-
-function getMonthRange(year, month) {
-   const inicio = `${year}-${String(month + 1).padStart(2, "0")}-01`;
-   const lastDay = new Date(year, month + 1, 0).getDate();
-   const fin = `${year}-${String(month + 1).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
-   return { inicio, fin };
-}
+import {
+   MESES,
+   calcVariacion,
+   crearCsvComparativo,
+   diferenciaMargen,
+   etiquetaMes,
+   metricasVisibles,
+   rangoMes,
+   resumirMes,
+} from "./comparativo-model.mjs";
 
 function getPrevMonth(year, month) {
    if (month === 0) return { year: year - 1, month: 11 };
    return { year, month: month - 1 };
 }
 
-function procesarMes(ventas, gastos, aportes) {
-   let cantidadVentas = 0, totalVendido = 0, intereses = 0, perdidas = 0;
-   let totalGastos = 0, totalAportes = 0;
-   const categorias = {};
-
-   ventas.forEach((v) => {
-      cantidadVentas += 1;
-      totalVendido += parseMoney(v.valor_venta);
-      intereses += parseMoney(v.total_a_pagar) - parseMoney(v.valor_venta);
-      if (v.estado_venta === "Perdida") {
-         perdidas += parseMoney(v.perdida ?? v.saldo_actual);
-      }
-   });
-
-   gastos.forEach((g) => {
-      const val = parseMoney(g.valor);
-      totalGastos += val;
-      const cat = g.tipo_gasto?.tipo_gasto || g.categoria || "Sin categoría";
-      categorias[cat] = (categorias[cat] || 0) + val;
-   });
-
-   aportes.forEach((a) => {
-      totalAportes += parseMoney(a.valor);
-   });
-
-   const utilidad = intereses - totalGastos - perdidas;
-
-   return {
-      cantidadVentas,
-      totalVendido,
-      intereses,
-      totalGastos,
-      perdidas,
-      totalAportes,
-      utilidad,
-      categorias,
-      margen: intereses > 0 ? (utilidad / intereses) * 100 : 0,
-   };
-}
-
-function normalizarMes(mes) {
-   return {
-      ...mes,
-      cantidadVentas: Number(mes?.cantidadVentas || 0),
-      totalVendido: parseMoney(mes?.totalVendido),
-      intereses: parseMoney(mes?.intereses),
-      totalGastos: parseMoney(mes?.totalGastos),
-      perdidas: parseMoney(mes?.perdidas),
-      totalAportes: parseMoney(mes?.totalAportes),
-      utilidad: parseMoney(mes?.utilidad),
-      margen: Number(mes?.margen || 0),
-      categorias: Object.fromEntries(
-         Object.entries(mes?.categorias || {}).map(([nombre, valor]) => [nombre, parseMoney(valor)])
-      ),
-   };
-}
-
-function calcVariacion(actual, anterior) {
-   if (anterior === 0) return actual === 0 ? 0 : null;
-   return ((actual - anterior) / Math.abs(anterior)) * 100;
-}
-
-function VariacionBadge({ valor, invertir = false, unidad = "%" }) {
+function VariacionBadge({ valor, invertir = false, neutro = false, unidad = "%" }) {
    if (valor === null) return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-400 rounded-lg text-[10px] font-black">
          — Sin base
@@ -112,24 +49,38 @@ function VariacionBadge({ valor, invertir = false, unidad = "%" }) {
       </span>
    );
    const positivo = invertir ? valor < 0 : valor > 0;
-   return (
-      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black ${positivo
+   const color = neutro
+      ? "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+      : positivo
          ? "bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600"
-         : "bg-rose-50 dark:bg-rose-900/20 text-rose-600"
-         }`}>
-         {positivo ? <FiArrowUp size={10} /> : <FiArrowDown size={10} />}
+         : "bg-rose-50 dark:bg-rose-900/20 text-rose-600";
+   return (
+      <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-black ${color}`}>
+         {valor > 0 ? <FiArrowUp size={10} /> : <FiArrowDown size={10} />}
          {Math.abs(valor).toFixed(1)}{unidad}
       </span>
    );
 }
 
-const escaparCsv = (valor) => `"${String(valor ?? "").replace(/"/g, '""')}"`;
-const etiquetaMes = ({ year, month }) => `${MESES[month]} ${year}`;
-const formatearVariacionCsv = (valor) => valor === null ? "N/D" : `${valor.toFixed(1)}%`;
+function formatoValor(metrica, valor) {
+   return metrica.dinero === false ? valor : formatMoney(valor);
+}
+
+function formatoMargen(valor) {
+   return valor === null ? "—" : `${valor.toFixed(1)}%`;
+}
+
+const TARJETAS = [
+   { clave: "interesesCobrados", etiqueta: "Intereses cobrados", ayuda: "Después de recuperar el capital", icono: FiPercent, color: "bg-amber-50 dark:bg-amber-900/30 text-amber-600" },
+   { clave: "gastos", etiqueta: "Gastos registrados", ayuda: "Por fecha del gasto", icono: FiTrendingDown, color: "bg-rose-50 dark:bg-rose-900/30 text-rose-600", invertir: true },
+   { clave: "perdidasDeclaradas", etiqueta: "Pérdidas declaradas", ayuda: "Capital no recuperado", icono: FiDollarSign, color: "bg-slate-100 dark:bg-slate-800 text-slate-600", invertir: true },
+];
 
 export default function ReporteComparativoPage() {
    const { selectedStore, isAuthenticated, loading: authLoading } = useAuth();
-   const fechaHoy = getAppDateString();
+   const tiendaId = selectedStore?.tienda?.id;
+   const zonaHoraria = selectedStore?.tienda?.zona_horaria;
+   const fechaHoy = getAppDateString(0, new Date(), zonaHoraria);
    const anioActual = Number(fechaHoy.slice(0, 4));
    const mesActual = Number(fechaHoy.slice(5, 7)) - 1;
    const prev = getPrevMonth(anioActual, mesActual);
@@ -140,106 +91,66 @@ export default function ReporteComparativoPage() {
    const [error, setError] = useState("");
    const solicitudRef = useRef(0);
 
-   const fetchMesLegacy = useCallback(async (year, month) => {
-      const { inicio, fin } = getMonthRange(year, month);
-      const tiendaId = selectedStore.tienda.id;
-
-      const fetchJson = async (path) => {
-         const res = await apiFetch(path);
-         if (!res.ok) {
-            throw new Error(`No se pudo consultar ${path.split("/")[1] || "los datos"}`);
-         }
-         const data = await res.json();
-         return Array.isArray(data) ? data : [];
-      };
-
-      const [ventas, gastos, aportes] = await Promise.all([
-         fetchJson(`/ventas/list/${inicio}/${fin}/t/${tiendaId}/?vista=reporte`),
-         fetchJson(`/gastos/list/${inicio}/${fin}/t/${tiendaId}/`),
-         fetchJson(`/aportes/list/${inicio}/${fin}/t/${tiendaId}/`),
-      ]);
-
-      return procesarMes(ventas, gastos, aportes);
-   }, [selectedStore]);
-
    const generarComparativo = useCallback(async () => {
-      if (!selectedStore) return;
+      if (!tiendaId) return;
       const solicitud = ++solicitudRef.current;
+      const hoy = getAppDateString(0, new Date(), zonaHoraria);
+      const rangoA = rangoMes(mesA, hoy);
+      const rangoB = rangoMes(mesB, hoy);
 
+      setDatos(null);
       if (mesA.year === mesB.year && mesA.month === mesB.month) {
          setCargando(false);
-         setDatos(null);
          setError("Seleccione dos meses diferentes para comparar.");
+         return;
+      }
+      const futuro = rangoA.futuro ? mesA : rangoB.futuro ? mesB : null;
+      if (futuro) {
+         setCargando(false);
+         setError(`${etiquetaMes(futuro)} todavía no empieza.`);
          return;
       }
 
       setCargando(true);
       setError("");
-      setDatos(null);
+
+      // Mismo endpoint y mismo cálculo que el reporte de utilidad, una consulta por mes.
+      const consultarMes = async (rango) => {
+         const res = await apiFetch(`/tiendas/reportes/utilidad/${rango.inicio}/${rango.fin}/t/${tiendaId}/?version=2`);
+         if (res.status === 401 || res.status === 403) throw new Error("No tienes acceso al reporte de esta ruta.");
+         if (!res.ok) throw new Error("No se pudo consultar el comparativo. Intenta nuevamente.");
+         return resumirMes(await res.json(), rango, tiendaId);
+      };
 
       try {
-         const rangoA = getMonthRange(mesA.year, mesA.month);
-         const rangoB = getMonthRange(mesB.year, mesB.month);
-         const response = await apiFetch(
-            `/tiendas/reportes/comparativo/${rangoA.inicio}/${rangoA.fin}/${rangoB.inicio}/${rangoB.fin}/t/${selectedStore.tienda.id}/`
-         );
-         if (!response.ok) throw new Error("Error al consultar el comparativo consolidado");
-         const data = await response.json();
-         if (!data?.mes_a || !data?.mes_b) throw new Error("Respuesta incompleta del comparativo consolidado");
+         const [anterior, actual] = await Promise.all([consultarMes(rangoA), consultarMes(rangoB)]);
          if (solicitud === solicitudRef.current) {
-            setDatos({
-               actual: normalizarMes(data.mes_b),
-               anterior: normalizarMes(data.mes_a),
-            });
+            setDatos({ anterior, actual, mesA, mesB, rangoA, rangoB });
          }
-      } catch (consolidatedError) {
-         // Respaldo reversible si el endpoint consolidado no está disponible.
-         console.warn("Se usará el respaldo del comparativo:", consolidatedError);
-         try {
-            const [anterior, actual] = await Promise.all([
-               fetchMesLegacy(mesA.year, mesA.month),
-               fetchMesLegacy(mesB.year, mesB.month),
-            ]);
-            if (solicitud === solicitudRef.current) {
-               setDatos({ actual, anterior });
-            }
-         } catch (err) {
-            if (solicitud === solicitudRef.current) {
-               setError(err.message || "Error al generar el comparativo.");
-            }
+      } catch (err) {
+         if (solicitud === solicitudRef.current) {
+            setError(err.message || "Error al generar el comparativo.");
          }
       } finally {
          if (solicitud === solicitudRef.current) {
             setCargando(false);
          }
       }
-   }, [fetchMesLegacy, mesA, mesB, selectedStore]);
+   }, [mesA, mesB, tiendaId, zonaHoraria]);
 
    useEffect(() => {
-      if (selectedStore) {
+      if (tiendaId) {
          generarComparativo();
       }
-   }, [selectedStore, generarComparativo]);
+   }, [tiendaId, generarComparativo]);
 
    const exportarCSV = () => {
       if (!datos) return;
-      const { actual: a, anterior: p } = datos;
-      const rows = [
-         ["Métrica", etiquetaMes(mesA), etiquetaMes(mesB), "Diferencia", "Variación"],
-         ["Ventas (cantidad)", p.cantidadVentas, a.cantidadVentas, a.cantidadVentas - p.cantidadVentas, formatearVariacionCsv(calcVariacion(a.cantidadVentas, p.cantidadVentas))],
-         ["Capital colocado", p.totalVendido, a.totalVendido, a.totalVendido - p.totalVendido, formatearVariacionCsv(calcVariacion(a.totalVendido, p.totalVendido))],
-         ["Intereses brutos", p.intereses, a.intereses, a.intereses - p.intereses, formatearVariacionCsv(calcVariacion(a.intereses, p.intereses))],
-         ["Gastos operativos", p.totalGastos, a.totalGastos, a.totalGastos - p.totalGastos, formatearVariacionCsv(calcVariacion(a.totalGastos, p.totalGastos))],
-         ["Pérdidas de cartera", p.perdidas, a.perdidas, a.perdidas - p.perdidas, formatearVariacionCsv(calcVariacion(a.perdidas, p.perdidas))],
-         ["Aportes de capital", p.totalAportes, a.totalAportes, a.totalAportes - p.totalAportes, formatearVariacionCsv(calcVariacion(a.totalAportes, p.totalAportes))],
-         ["Utilidad neta", p.utilidad, a.utilidad, a.utilidad - p.utilidad, formatearVariacionCsv(calcVariacion(a.utilidad, p.utilidad))],
-         ["Margen neto", `${p.margen.toFixed(1)}%`, `${a.margen.toFixed(1)}%`, `${(a.margen - p.margen).toFixed(1)} pp`, "N/D"],
-      ].map((row) => row.map(escaparCsv).join(","));
-      const blob = new Blob([`\uFEFF${rows.join("\n")}`], { type: "text/csv;charset=utf-8" });
+      const blob = new Blob([crearCsvComparativo(datos)], { type: "text/csv;charset=utf-8" });
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `comparativo_${mesA.year}-${String(mesA.month + 1).padStart(2, "0")}_vs_${mesB.year}-${String(mesB.month + 1).padStart(2, "0")}.csv`;
+      link.download = `comparativo_${datos.mesA.year}-${String(datos.mesA.month + 1).padStart(2, "0")}_vs_${datos.mesB.year}-${String(datos.mesB.month + 1).padStart(2, "0")}.csv`;
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
@@ -249,9 +160,10 @@ export default function ReporteComparativoPage() {
 
    const { actual, anterior } = datos || {};
    const mismaComparacion = mesA.year === mesB.year && mesA.month === mesB.month;
-   const mesComparadoEnCurso = mesB.year === anioActual && mesB.month === mesActual;
-   const mesBaseEnCurso = mesA.year === anioActual && mesA.month === mesActual;
-   const variacionUtilidad = datos ? calcVariacion(actual.utilidad, anterior.utilidad) : null;
+   const enCursoA = rangoMes(mesA, fechaHoy).enCurso;
+   const enCursoB = rangoMes(mesB, fechaHoy).enCurso;
+   const variacionResultado = datos ? calcVariacion(actual.resultadoCobrado, anterior.resultadoCobrado) : null;
+   const metricas = datos ? metricasVisibles(anterior, actual) : [];
 
    // All categories from both months
    const todasCategorias = datos
@@ -355,16 +267,24 @@ export default function ReporteComparativoPage() {
                </div>
             </div>
 
-            {(mesComparadoEnCurso || mesBaseEnCurso) && !mismaComparacion ? (
-               <div className="mb-8 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-amber-700 dark:border-amber-900/40 dark:bg-amber-900/10 dark:text-amber-300">
+            {(enCursoA || enCursoB) && !mismaComparacion ? (
+               <div className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-amber-700 dark:border-amber-900/40 dark:bg-amber-900/10 dark:text-amber-300">
                   <FiAlertCircle size={16} className="mt-0.5 shrink-0" />
                   <p className="text-[10px] font-bold leading-relaxed">
-                     {mesComparadoEnCurso && mesBaseEnCurso
-                        ? "Ambos períodos corresponden al mes en curso y sus cifras todavía pueden cambiar."
-                        : `El período ${mesComparadoEnCurso ? etiquetaMes(mesB) : etiquetaMes(mesA)} está en curso; sus cifras todavía pueden aumentar y no representan un cierre mensual.`}
+                     {`${enCursoB ? etiquetaMes(mesB) : etiquetaMes(mesA)} está en curso: se muestra hasta hoy y sus cifras todavía pueden cambiar. No representa un cierre mensual.`}
                   </p>
                </div>
             ) : null}
+
+            <div className="mb-8 flex items-start gap-3 rounded-2xl border border-slate-200 bg-white/60 p-4 text-slate-600 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-300">
+               <FiInfo size={16} className="mt-0.5 shrink-0 text-indigo-500" />
+               <p className="text-[11px] font-medium leading-relaxed">
+                  Usa el mismo cálculo que el reporte de Utilidad: cada pago recupera primero el capital del préstamo y solo
+                  después cuenta como interés cobrado. Las pérdidas son el capital no recuperado, en el mes en que se
+                  declararon. Las renovaciones se muestran aparte porque no son dinero nuevo entregado. El resultado no es
+                  caja disponible.
+               </p>
+            </div>
 
             {error && (
                <div role="alert" className="mb-8 p-5 bg-rose-50 dark:bg-rose-900/20 border border-rose-100 dark:border-rose-900/30 rounded-[2rem] flex items-center gap-4 text-rose-600">
@@ -384,53 +304,25 @@ export default function ReporteComparativoPage() {
                <>
                   {/* KPI Comparison Cards */}
                   <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6 mb-8">
-                     {/* Capital Colocado */}
-                     <div className="glass p-5 md:p-7 rounded-[2rem] md:rounded-[2.5rem] border-white/60 dark:border-slate-800 relative overflow-hidden">
-                        <div className="flex items-center justify-between mb-3">
-                           <div className="p-2 md:p-2.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 rounded-xl">
-                              <FiDollarSign size={18} />
+                     {TARJETAS.map((t) => (
+                        <div key={t.clave} className="glass p-5 md:p-7 rounded-[2rem] md:rounded-[2.5rem] border-white/60 dark:border-slate-800 relative overflow-hidden">
+                           <div className="flex items-center justify-between mb-3">
+                              <div className={`p-2 md:p-2.5 rounded-xl ${t.color}`}>
+                                 <t.icono size={18} />
+                              </div>
+                              <VariacionBadge valor={calcVariacion(actual[t.clave], anterior[t.clave])} invertir={t.invertir} />
                            </div>
-                           <VariacionBadge valor={calcVariacion(actual.totalVendido, anterior.totalVendido)} />
+                           <p className="text-lg md:text-2xl font-black text-slate-800 dark:text-white tracking-tighter mb-0.5">
+                              {formatMoney(actual[t.clave])}
+                           </p>
+                           <p className="text-[9px] font-bold text-slate-400 mb-2">Base: {formatMoney(anterior[t.clave])}</p>
+                           <p className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">{t.etiqueta}</p>
+                           <p className="text-[9px] font-medium text-slate-400 mt-1">{t.ayuda}</p>
                         </div>
-                        <p className="text-lg md:text-2xl font-black text-slate-800 dark:text-white tracking-tighter mb-0.5">
-                           {formatMoney(actual.totalVendido)}
-                        </p>
-                        <p className="text-[9px] font-bold text-slate-400 mb-2">Base: {formatMoney(anterior.totalVendido)}</p>
-                        <p className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Capital Colocado</p>
-                     </div>
+                     ))}
 
-                     {/* Intereses */}
-                     <div className="glass p-5 md:p-7 rounded-[2rem] md:rounded-[2.5rem] border-white/60 dark:border-slate-800 relative overflow-hidden">
-                        <div className="flex items-center justify-between mb-3">
-                           <div className="p-2 md:p-2.5 bg-amber-50 dark:bg-amber-900/30 text-amber-600 rounded-xl">
-                              <FiPercent size={18} />
-                           </div>
-                           <VariacionBadge valor={calcVariacion(actual.intereses, anterior.intereses)} />
-                        </div>
-                        <p className="text-lg md:text-2xl font-black text-slate-800 dark:text-white tracking-tighter mb-0.5">
-                           {formatMoney(actual.intereses)}
-                        </p>
-                        <p className="text-[9px] font-bold text-slate-400 mb-2">Base: {formatMoney(anterior.intereses)}</p>
-                        <p className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Intereses Brutos</p>
-                     </div>
-
-                     {/* Gastos + Pérdidas */}
-                     <div className="glass p-5 md:p-7 rounded-[2rem] md:rounded-[2.5rem] border-white/60 dark:border-slate-800 relative overflow-hidden">
-                        <div className="flex items-center justify-between mb-3">
-                           <div className="p-2 md:p-2.5 bg-rose-50 dark:bg-rose-900/30 text-rose-600 rounded-xl">
-                              <FiTrendingDown size={18} />
-                           </div>
-                           <VariacionBadge valor={calcVariacion(actual.totalGastos + actual.perdidas, anterior.totalGastos + anterior.perdidas)} invertir />
-                        </div>
-                        <p className="text-lg md:text-2xl font-black text-slate-800 dark:text-white tracking-tighter mb-0.5">
-                           {formatMoney(actual.totalGastos + actual.perdidas)}
-                        </p>
-                        <p className="text-[9px] font-bold text-slate-400 mb-2">Base: {formatMoney(anterior.totalGastos + anterior.perdidas)}</p>
-                        <p className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Gastos + Pérdidas</p>
-                     </div>
-
-                     {/* Utilidad Neta */}
-                     <div className={`p-5 md:p-7 rounded-[2rem] md:rounded-[2.5rem] border relative overflow-hidden shadow-2xl ${actual.utilidad >= 0
+                     {/* Resultado cobrado */}
+                     <div className={`p-5 md:p-7 rounded-[2rem] md:rounded-[2.5rem] border relative overflow-hidden shadow-2xl ${actual.resultadoCobrado >= 0
                         ? "bg-emerald-600 border-emerald-500 shadow-emerald-200 dark:shadow-none"
                         : "bg-rose-600 border-rose-500 shadow-rose-200 dark:shadow-none"
                         }`}>
@@ -439,58 +331,71 @@ export default function ReporteComparativoPage() {
                               <div className="p-2 md:p-2.5 bg-white/20 rounded-xl">
                                  <FiTarget size={18} />
                               </div>
-                              {variacionUtilidad === null ? (
+                              {variacionResultado === null ? (
                                  <span className="inline-flex items-center gap-1 rounded-lg bg-white/20 px-2 py-0.5 text-[10px] font-black">
                                     — Sin base
                                  </span>
                               ) : (
                                  <span className="inline-flex items-center gap-1 rounded-lg bg-white/20 px-2 py-0.5 text-[10px] font-black">
-                                    {variacionUtilidad > 0 ? <FiArrowUp size={10} /> : variacionUtilidad < 0 ? <FiArrowDown size={10} /> : <FiMinus size={10} />}
-                                    {Math.abs(variacionUtilidad).toFixed(1)}%
+                                    {variacionResultado > 0 ? <FiArrowUp size={10} /> : variacionResultado < 0 ? <FiArrowDown size={10} /> : <FiMinus size={10} />}
+                                    {Math.abs(variacionResultado).toFixed(1)}%
                                  </span>
                               )}
                            </div>
                            <p className="text-lg md:text-2xl font-black tracking-tighter mb-0.5">
-                              {formatMoney(actual.utilidad)}
+                              {formatMoney(actual.resultadoCobrado)}
                            </p>
-                           <p className="text-[9px] font-bold text-white/60 mb-2">Base: {formatMoney(anterior.utilidad)}</p>
-                           <p className="text-[9px] md:text-[10px] font-black uppercase tracking-widest leading-none opacity-80">Utilidad Neta</p>
+                           <p className="text-[9px] font-bold text-white/60 mb-2">Base: {formatMoney(anterior.resultadoCobrado)}</p>
+                           <p className="text-[9px] md:text-[10px] font-black uppercase tracking-widest leading-none opacity-80">Resultado cobrado</p>
+                           <p className="text-[9px] font-medium text-white/70 mt-1">Intereses cobrados − gastos</p>
                         </div>
                         <div className="absolute -right-10 -bottom-10 w-40 h-40 bg-white/10 rounded-full blur-3xl" />
                      </div>
                   </div>
 
                   {/* Secondary Metrics */}
-                  <div className="grid grid-cols-3 gap-4 md:gap-6 mb-8">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 md:gap-6 mb-8">
                      <div className="glass p-5 md:p-6 rounded-[1.5rem] md:rounded-[2rem] border-white/60 dark:border-slate-800">
-                        <p className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Ventas Realizadas</p>
+                        <p className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Después de pérdidas declaradas</p>
                         <div className="flex items-baseline gap-2">
-                           <p className="text-lg md:text-xl font-black text-slate-800 dark:text-white">{actual.cantidadVentas}</p>
-                           <VariacionBadge valor={calcVariacion(actual.cantidadVentas, anterior.cantidadVentas)} />
-                        </div>
-                        <p className="text-[9px] font-bold text-slate-400 mt-1">Base: {anterior.cantidadVentas}</p>
-                     </div>
-
-                     <div className="glass p-5 md:p-6 rounded-[1.5rem] md:rounded-[2rem] border-white/60 dark:border-slate-800">
-                        <p className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Aportes Capital</p>
-                        <div className="flex items-baseline gap-2">
-                           <p className="text-lg md:text-xl font-black text-slate-800 dark:text-white">{formatMoney(actual.totalAportes)}</p>
-                           <VariacionBadge valor={calcVariacion(actual.totalAportes, anterior.totalAportes)} />
-                        </div>
-                        <p className="text-[9px] font-bold text-slate-400 mt-1">Base: {formatMoney(anterior.totalAportes)}</p>
-                     </div>
-
-                     <div className="glass p-5 md:p-6 rounded-[1.5rem] md:rounded-[2rem] border-white/60 dark:border-slate-800">
-                        <p className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Margen Neto</p>
-                        <div className="flex items-baseline gap-2">
-                           <p className={`text-lg md:text-xl font-black ${actual.margen >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                              {actual.margen.toFixed(1)}%
+                           <p className={`text-lg md:text-xl font-black ${actual.resultadoTrasPerdidas >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                              {formatMoney(actual.resultadoTrasPerdidas)}
                            </p>
-                           <VariacionBadge valor={actual.margen - anterior.margen} unidad=" pp" />
+                           <VariacionBadge valor={calcVariacion(actual.resultadoTrasPerdidas, anterior.resultadoTrasPerdidas)} />
                         </div>
-                        <p className="text-[9px] font-bold text-slate-400 mt-1">Base: {anterior.margen.toFixed(1)}%</p>
+                        <p className="text-[9px] font-bold text-slate-400 mt-1">Base: {formatMoney(anterior.resultadoTrasPerdidas)}</p>
+                     </div>
+
+                     <div className="glass p-5 md:p-6 rounded-[1.5rem] md:rounded-[2rem] border-white/60 dark:border-slate-800">
+                        <p className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Retiros registrados</p>
+                        <div className="flex items-baseline gap-2">
+                           <p className="text-lg md:text-xl font-black text-slate-800 dark:text-white">{formatMoney(actual.retiros)}</p>
+                           <VariacionBadge valor={calcVariacion(actual.retiros, anterior.retiros)} neutro />
+                        </div>
+                        <p className="text-[9px] font-bold text-slate-400 mt-1">Base: {formatMoney(anterior.retiros)}</p>
+                     </div>
+
+                     <div className="glass p-5 md:p-6 rounded-[1.5rem] md:rounded-[2rem] border-white/60 dark:border-slate-800">
+                        <p className="text-[9px] md:text-[10px] font-black text-slate-400 uppercase tracking-widest mb-2">Margen sobre intereses cobrados</p>
+                        <div className="flex items-baseline gap-2">
+                           <p className={`text-lg md:text-xl font-black ${actual.margen === null ? "text-slate-400" : actual.margen >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                              {formatoMargen(actual.margen)}
+                           </p>
+                           <VariacionBadge valor={diferenciaMargen(actual.margen, anterior.margen)} unidad=" pp" />
+                        </div>
+                        <p className="text-[9px] font-bold text-slate-400 mt-1">Base: {formatoMargen(anterior.margen)}</p>
                      </div>
                   </div>
+
+                  {(actual.retiros > actual.resultadoCobrado && actual.retiros > 0) && (
+                     <div className="mb-8 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-amber-700 dark:border-amber-900/40 dark:bg-amber-900/10 dark:text-amber-300">
+                        <FiAlertCircle size={16} className="mt-0.5 shrink-0" />
+                        <p className="text-[11px] font-bold leading-relaxed">
+                           En {etiquetaMes(datos.mesB)} los retiros superan el resultado cobrado. Revisa si se financiaron con
+                           utilidades de meses anteriores o con capital de la ruta.
+                        </p>
+                     </div>
+                  )}
 
                   {/* Detailed Comparison Table */}
                   <div className="glass rounded-[2.5rem] border-white/60 dark:border-slate-800 overflow-hidden shadow-2xl mb-8">
@@ -501,7 +406,7 @@ export default function ReporteComparativoPage() {
                         <div>
                            <h3 className="text-base md:text-lg font-black text-slate-800 dark:text-white uppercase tracking-tight leading-none">Detalle Comparativo</h3>
                            <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">
-                              Base: {etiquetaMes(mesA)} · Comparado: {etiquetaMes(mesB)}
+                              Base: {etiquetaMes(datos.mesA)} · Comparado: {etiquetaMes(datos.mesB)}
                            </p>
                         </div>
                      </div>
@@ -512,85 +417,72 @@ export default function ReporteComparativoPage() {
                            <thead>
                               <tr className="bg-slate-50/50 dark:bg-slate-800/20">
                                  <th className="px-8 py-5 text-left text-[10px] font-black text-slate-400 uppercase tracking-[0.15em]">Métrica</th>
-                                 <th className="px-6 py-5 text-right text-[10px] font-black text-slate-400 uppercase tracking-[0.15em]">{etiquetaMes(mesA)}</th>
-                                 <th className="px-6 py-5 text-right text-[10px] font-black text-indigo-500 uppercase tracking-[0.15em]">{etiquetaMes(mesB)}</th>
+                                 <th className="px-6 py-5 text-right text-[10px] font-black text-slate-400 uppercase tracking-[0.15em]">{etiquetaMes(datos.mesA)}</th>
+                                 <th className="px-6 py-5 text-right text-[10px] font-black text-indigo-500 uppercase tracking-[0.15em]">{etiquetaMes(datos.mesB)}</th>
                                  <th className="px-6 py-5 text-right text-[10px] font-black text-slate-400 uppercase tracking-[0.15em]">Diferencia</th>
                                  <th className="px-6 py-5 text-center text-[10px] font-black text-slate-400 uppercase tracking-[0.15em]">Variación</th>
                               </tr>
                            </thead>
                            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                              {[
-                                 { label: "Ventas (cantidad)", ant: anterior.cantidadVentas, act: actual.cantidadVentas, isMoney: false },
-                                 { label: "Capital Colocado", ant: anterior.totalVendido, act: actual.totalVendido, isMoney: true },
-                                 { label: "Intereses Brutos", ant: anterior.intereses, act: actual.intereses, isMoney: true },
-                                 { label: "Gastos Operativos", ant: anterior.totalGastos, act: actual.totalGastos, isMoney: true, invertir: true },
-                                 { label: "Pérdidas de Cartera", ant: anterior.perdidas, act: actual.perdidas, isMoney: true, invertir: true },
-                                 { label: "Aportes de Capital", ant: anterior.totalAportes, act: actual.totalAportes, isMoney: true },
-                                 { label: "Utilidad Neta", ant: anterior.utilidad, act: actual.utilidad, isMoney: true, highlight: true },
-                              ].map((row) => (
-                                 <tr key={row.label} className={`group transition-all ${row.highlight ? "bg-slate-50/50 dark:bg-indigo-500/5" : "hover:bg-slate-50/30 dark:hover:bg-slate-800/20"}`}>
-                                    <td className="px-8 py-5">
-                                       <p className={`text-xs font-black uppercase tracking-tight ${row.highlight ? "text-indigo-600 dark:text-indigo-400" : "text-slate-800 dark:text-white"}`}>
-                                          {row.label}
-                                       </p>
-                                    </td>
-                                    <td className="px-6 py-5 text-right">
-                                       <p className="text-xs font-bold text-slate-500">
-                                          {row.isMoney ? formatMoney(row.ant) : row.ant}
-                                       </p>
-                                    </td>
-                                    <td className="px-6 py-5 text-right">
-                                       <p className={`text-sm font-black tracking-tight ${row.highlight
-                                          ? (row.act >= 0 ? "text-emerald-600" : "text-rose-600")
-                                          : "text-slate-800 dark:text-white"
-                                          }`}>
-                                          {row.isMoney ? formatMoney(row.act) : row.act}
-                                       </p>
-                                    </td>
-                                    <td className="px-6 py-5 text-right">
-                                       <p className={`text-xs font-black ${(row.act - row.ant) >= 0
-                                          ? (row.invertir ? "text-rose-500" : "text-emerald-600")
-                                          : (row.invertir ? "text-emerald-600" : "text-rose-500")
-                                          }`}>
-                                          {(row.act - row.ant) >= 0 ? "+" : ""}{row.isMoney ? formatMoney(row.act - row.ant) : (row.act - row.ant)}
-                                       </p>
-                                    </td>
-                                    <td className="px-6 py-5 text-center">
-                                       <VariacionBadge valor={calcVariacion(row.act, row.ant)} invertir={row.invertir} />
-                                    </td>
-                                 </tr>
-                              ))}
+                              {metricas.map((m) => {
+                                 const ant = anterior[m.clave], act = actual[m.clave], dif = act - ant;
+                                 const colorDif = m.neutro || dif === 0 ? "text-slate-500"
+                                    : (dif > 0) !== Boolean(m.invertir) ? "text-emerald-600" : "text-rose-500";
+                                 return (
+                                    <tr key={m.clave} className={`group transition-all ${m.destacado ? "bg-slate-50/50 dark:bg-indigo-500/5" : "hover:bg-slate-50/30 dark:hover:bg-slate-800/20"}`}>
+                                       <td className="px-8 py-5">
+                                          <p className={`text-xs font-black uppercase tracking-tight ${m.destacado ? "text-indigo-600 dark:text-indigo-400" : "text-slate-800 dark:text-white"}`}>
+                                             {m.etiqueta}
+                                          </p>
+                                       </td>
+                                       <td className="px-6 py-5 text-right">
+                                          <p className="text-xs font-bold text-slate-500">{formatoValor(m, ant)}</p>
+                                       </td>
+                                       <td className="px-6 py-5 text-right">
+                                          <p className={`text-sm font-black tracking-tight ${m.destacado
+                                             ? (act >= 0 ? "text-emerald-600" : "text-rose-600")
+                                             : "text-slate-800 dark:text-white"
+                                             }`}>
+                                             {formatoValor(m, act)}
+                                          </p>
+                                       </td>
+                                       <td className="px-6 py-5 text-right">
+                                          <p className={`text-xs font-black ${colorDif}`}>
+                                             {dif > 0 ? "+" : ""}{formatoValor(m, dif)}
+                                          </p>
+                                       </td>
+                                       <td className="px-6 py-5 text-center">
+                                          <VariacionBadge valor={calcVariacion(act, ant)} invertir={m.invertir} neutro={m.neutro} />
+                                       </td>
+                                    </tr>
+                                 );
+                              })}
                            </tbody>
                         </table>
                      </div>
 
                      {/* Mobile */}
                      <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-                        {[
-                           { label: "Capital Colocado", ant: anterior.totalVendido, act: actual.totalVendido },
-                           { label: "Intereses", ant: anterior.intereses, act: actual.intereses },
-                           { label: "Gastos + Pérdidas", ant: anterior.totalGastos + anterior.perdidas, act: actual.totalGastos + actual.perdidas, invertir: true },
-                           { label: "Utilidad Neta", ant: anterior.utilidad, act: actual.utilidad, highlight: true },
-                        ].map((row) => (
-                           <div key={row.label} className={`px-5 py-4 ${row.highlight ? "bg-slate-50/50 dark:bg-indigo-500/5" : ""}`}>
-                              <div className="flex items-center justify-between mb-2">
-                                 <p className={`text-[10px] font-black uppercase tracking-widest ${row.highlight ? "text-indigo-600 dark:text-indigo-400" : "text-slate-400"}`}>
-                                    {row.label}
+                        {metricas.map((m) => (
+                           <div key={m.clave} className={`px-5 py-4 ${m.destacado ? "bg-slate-50/50 dark:bg-indigo-500/5" : ""}`}>
+                              <div className="flex items-center justify-between gap-3 mb-2">
+                                 <p className={`text-[10px] font-black uppercase tracking-widest ${m.destacado ? "text-indigo-600 dark:text-indigo-400" : "text-slate-400"}`}>
+                                    {m.etiqueta}
                                  </p>
-                                 <VariacionBadge valor={calcVariacion(row.act, row.ant)} invertir={row.invertir} />
+                                 <VariacionBadge valor={calcVariacion(actual[m.clave], anterior[m.clave])} invertir={m.invertir} neutro={m.neutro} />
                               </div>
                               <div className="flex items-end justify-between gap-4">
                                  <div>
                                     <p className="text-[8px] font-black uppercase tracking-widest text-slate-400">Base</p>
-                                    <p className="text-[10px] font-bold text-slate-400">{formatMoney(row.ant)}</p>
+                                    <p className="text-[10px] font-bold text-slate-400">{formatoValor(m, anterior[m.clave])}</p>
                                  </div>
                                  <div className="text-right">
                                     <p className="text-[8px] font-black uppercase tracking-widest text-indigo-400">Comparado</p>
-                                    <p className={`text-base font-black tracking-tight ${row.highlight
-                                       ? (row.act >= 0 ? "text-emerald-600" : "text-rose-600")
+                                    <p className={`text-base font-black tracking-tight ${m.destacado
+                                       ? (actual[m.clave] >= 0 ? "text-emerald-600" : "text-rose-600")
                                        : "text-slate-800 dark:text-white"
                                        }`}>
-                                       {formatMoney(row.act)}
+                                       {formatoValor(m, actual[m.clave])}
                                     </p>
                                  </div>
                               </div>
@@ -621,11 +513,11 @@ export default function ReporteComparativoPage() {
                            <div className="flex items-center gap-6 mb-2">
                               <div className="flex items-center gap-2">
                                  <div className="w-3 h-3 bg-slate-300 dark:bg-slate-600 rounded-sm" />
-                                 <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{etiquetaMes(mesA)}</span>
+                                 <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{etiquetaMes(datos.mesA)}</span>
                               </div>
                               <div className="flex items-center gap-2">
                                  <div className="w-3 h-3 bg-indigo-500 rounded-sm" />
-                                 <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{etiquetaMes(mesB)}</span>
+                                 <span className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">{etiquetaMes(datos.mesB)}</span>
                               </div>
                            </div>
 
