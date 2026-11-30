@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint .",
     "test:telegram": "node --test tests/telegramInvitacion.test.js",
-    "test:utilidad": "node --test app/dashboard/reportes/utilidad/report-model.test.mjs app/dashboard/reportes/comparativo/comparativo-model.test.mjs",
+    "test:utilidad": "node --test app/dashboard/reportes/utilidad/report-model.test.mjs app/dashboard/reportes/comparativo/comparativo-model.test.mjs app/dashboard/reportes/cobranza/cobranza-model.test.mjs",
     "test:sesiones": "node --test tests/api-session.test.mjs tests/auth-user.test.mjs"
   },
   "engines": { "node": "24.x" },

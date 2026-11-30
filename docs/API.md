@@ -259,6 +259,16 @@ KPIs calculados:
 
 `Cierre_Caja`: `id`, `fecha_cierre`, `valor` (decimal, 0 decimales), `tienda`.
 
+#### Reporte de cobranza — `GET /tiendas/reportes/cobranza/<inicio>/<fin>/t/<tienda_id>/`
+
+Solo administradores de la ruta (o root); bloqueado si la ruta fue vencida por corrección administrativa. Máximo 31 días y `fin` ≤ hoy de la ruta (400 si no). Solo lectura (`Tiendas/reporte_cobranza.py`). Las cuotas de cada día salen de `cuotas_del_dia` (misma base que Liquidar: saldo reconstruido al inicio del día, sin créditos en pérdida). Reglas:
+
+- El domingo no tiene cuota (`sin_cobro: true`); un pago ese día queda como adelanto y cubre las cuotas siguientes.
+- El cumplimiento es de los créditos al día (sin pasar `fecha_vencimiento`); los vencidos van en `vencidos`.
+- Día por día cada crédito usa primero lo que tiene a favor (pagos de más desde 7 días antes del período). En `totales`, cada crédito compara lo pagado en el período (más lo que tenía a favor) con sus cuotas del período, así que ponerse al día también cuenta.
+
+Respuesta `version: 2`: `{contexto: {tiendaId, inicio, fin, hoy, zonaHoraria, diaSinCobro}, dias: [...], totales: {...}}`. Cada día (del más reciente al más antiguo): `fecha`, `en_curso`, `sin_cobro`, dinero como texto con 2 decimales (`esperado`, `cobrado_de_cuotas`, `pendiente`, `recaudo`), conteos (`programados`, `con_pago`, `adelantados`, `sin_pago`, `no_visitados`), `cumplimiento_pct` (`null` sin cuotas) y `vencidos: {programados, con_pago, sin_pago, no_visitados, cobrado}`. Si `inicio == fin` agrega `creditos: [{venta_id, cliente_id, cliente, cuota, abonado, pendiente, estado, vencido}]`, con `estado` en `con_abono` · `adelantado` · `sin_abono` (visitado sin pago) · `sin_registro` (no visitado).
+
 ### 5.4 Membresías — ciclo de vida
 
 **Estados**: `Activa` · `Pendiente Pago` · `Pre-activada` · `Vencida`
