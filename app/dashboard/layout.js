@@ -1,7 +1,7 @@
 // app/dashboard/layout.js
 "use client";
 
-import { useState, useEffect } from "react";
+import { Fragment, useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import {
   FiHome,
@@ -69,7 +69,6 @@ const PAGE_TITLES = [
   ["/dashboard/reportes/rentabilidad", "Reporte de rentabilidad"],
   ["/dashboard/reportes/mora", "Evolución de la mora"],
   ["/dashboard/reportes/cosechas", "Cosechas por mes de origen"],
-  ["/dashboard/reportes/visitas", "Reporte de visitas"],
   ["/dashboard/reportes/comparativo", "Reporte comparativo"],
   ["/dashboard/reportes/ubicaciones", "Mapa de cobros"],
   ["/dashboard/reportes", "Reportes"],
@@ -117,16 +116,16 @@ const allMenuItems = [
   { path: '/dashboard/cierre-caja', label: 'Cierre de Caja', icon: FiCreditCard },
   {
     label: 'Reportes', icon: FiBarChart2, adminOnly: true, submenu: [
-      { path: '/dashboard/reportes/utilidad', label: 'Utilidad', icon: FiPieChart },
-      { path: '/dashboard/reportes/cartera', label: 'Cartera', icon: FiActivity },
-      { path: '/dashboard/reportes/gastos', label: 'Gastos', icon: FiDollar },
-      { path: '/dashboard/reportes/cobranza', label: 'Cobranza', icon: FiCheckCircle },
-      { path: '/dashboard/reportes/rentabilidad', label: 'Rentabilidad', icon: FiTrendingUp },
-      { path: '/dashboard/reportes/mora', label: 'Evolución mora', icon: FiTrendingDown },
-      { path: '/dashboard/reportes/cosechas', label: 'Cosechas', icon: FiLayers },
-      { path: '/dashboard/reportes/visitas', label: 'Visitas', icon: FiEye },
-      { path: '/dashboard/reportes/comparativo', label: 'Comparativo', icon: FiBarChart2 },
-      { path: '/dashboard/reportes/ubicaciones', label: 'Mapa de Cobros', icon: FiMapPin },
+      // `grupo` agrupa el submenú por la pregunta que responde cada reporte.
+      { path: '/dashboard/reportes/utilidad', label: 'Utilidad', icon: FiPieChart, grupo: 'Resultados' },
+      { path: '/dashboard/reportes/rentabilidad', label: 'Rentabilidad', icon: FiTrendingUp, grupo: 'Resultados' },
+      { path: '/dashboard/reportes/comparativo', label: 'Comparativo', icon: FiBarChart2, grupo: 'Resultados' },
+      { path: '/dashboard/reportes/cartera', label: 'Cartera', icon: FiActivity, grupo: 'Cartera' },
+      { path: '/dashboard/reportes/mora', label: 'Evolución mora', icon: FiTrendingDown, grupo: 'Cartera' },
+      { path: '/dashboard/reportes/cosechas', label: 'Cosechas', icon: FiLayers, grupo: 'Cartera' },
+      { path: '/dashboard/reportes/cobranza', label: 'Cobranza', icon: FiCheckCircle, grupo: 'Operación' },
+      { path: '/dashboard/reportes/gastos', label: 'Gastos', icon: FiDollar, grupo: 'Operación' },
+      { path: '/dashboard/reportes/ubicaciones', label: 'Mapa de Cobros', icon: FiMapPin, grupo: 'Operación' },
     ]
   },
   { path: '/dashboard/membresias', label: 'Membresía', icon: FiShield },
@@ -543,9 +542,12 @@ export default function DashboardLayout({ children }) {
                   </button>
                   {reportesOpen && (
                     <div className="ml-4 mt-1 space-y-1 border-l-2 border-slate-100 dark:border-slate-800 pl-3">
-                      {item.submenu.map((sub) => (
+                      {item.submenu.map((sub, i) => (
+                        <Fragment key={sub.path}>
+                        {sub.grupo && sub.grupo !== item.submenu[i - 1]?.grupo && (
+                          <p className={`px-4 pb-1 text-[10px] font-black uppercase tracking-widest text-slate-400 ${i ? "pt-3" : "pt-1"}`}>{sub.grupo}</p>
+                        )}
                         <Link
-                          key={sub.path}
                           href={sub.path}
                           onClick={() => setIsMobileMenuOpen(false)}
                           className={`flex items-center gap-3 px-4 py-2.5 rounded-xl text-[13px] font-bold transition-all ${pathname.startsWith(sub.path)
@@ -556,6 +558,7 @@ export default function DashboardLayout({ children }) {
                           <sub.icon size={16} />
                           {sub.label}
                         </Link>
+                        </Fragment>
                       ))}
                     </div>
                   )}
@@ -682,9 +685,12 @@ export default function DashboardLayout({ children }) {
               </button>
               {reportesOpen && (
                 <div className="ml-5 mt-1 space-y-0.5 border-l-2 border-slate-100 dark:border-slate-800 pl-3">
-                  {item.submenu.map((sub) => (
+                  {item.submenu.map((sub, i) => (
+                    <Fragment key={sub.path}>
+                    {sub.grupo && sub.grupo !== item.submenu[i - 1]?.grupo && (
+                      <p className={`px-4 pb-1 text-[10px] font-black uppercase tracking-widest text-slate-400 ${i ? "pt-3" : "pt-1"}`}>{sub.grupo}</p>
+                    )}
                     <Link
-                      key={sub.path}
                       href={sub.path}
                       className={`flex items-center justify-between group px-4 py-2.5 rounded-xl text-[12px] font-bold transition-all relative overflow-hidden ${pathname.startsWith(sub.path)
                         ? "bg-slate-900 dark:bg-indigo-600 text-white shadow-lg shadow-slate-400/20 dark:shadow-none"
@@ -699,6 +705,7 @@ export default function DashboardLayout({ children }) {
                         <div className="w-1 h-4 bg-white rounded-full relative z-10"></div>
                       )}
                     </Link>
+                    </Fragment>
                   ))}
                 </div>
               )}

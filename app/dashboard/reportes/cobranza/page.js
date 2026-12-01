@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { FiAlertCircle, FiCheckCircle, FiDownload, FiRefreshCw, FiUsers, FiX } from "react-icons/fi";
 import { useAuth } from "../../../context/AuthContext";
 import { apiFetch } from "../../../utils/api";
 import { formatDate, formatMoney } from "../../../utils/format";
 import { getAppDateString, shiftAppDate } from "../../../utils/datetime";
 import LoadingSpinner from "@/app/components/LoadingSpinner";
+import FallasDelDia from "./FallasDelDia";
 import { IndicatorHelp } from "../utilidad/_components/ReportMetric";
 import {
   ESTADOS, crearCsvCobranza, filtrarCreditos, leerRespuestaCobranza, nivelCumplimiento, validarPeriodo,
@@ -58,7 +60,55 @@ export default function ReporteCobranzaPage() {
   if (authLoading || !isAuthenticated || !selectedStore) return <LoadingSpinner />;
   // La key reinicia el reporte al cambiar de ruta: no quedan datos ni respuestas de la anterior.
   const tienda = selectedStore.tienda;
-  return <ReporteCobranza key={`${tienda.id}-${tienda.zona_horaria || ""}`} tienda={tienda} />;
+  return (
+    <Suspense fallback={<LoadingSpinner />}>
+      <VistasCobranza key={`${tienda.id}-${tienda.zona_horaria || ""}`} tienda={tienda} />
+    </Suspense>
+  );
+}
+
+const VISTAS = [
+  { clave: "cumplimiento", etiqueta: "Cumplimiento" },
+  { clave: "fallas", etiqueta: "Fallas del día" },
+];
+
+// Dos pestañas: el cumplimiento del período y las visitas fallidas de una jornada (antes Reportes → Visitas,
+// que ahora redirige aquí con ?vista=fallas). Cada pestaña conserva su estado al cambiar de una a otra.
+function VistasCobranza({ tienda }) {
+  const params = useSearchParams();
+  const [vista, setVista] = useState(() => (params.get("vista") === "fallas" ? "fallas" : "cumplimiento"));
+  const [fallasAbierta, setFallasAbierta] = useState(vista === "fallas");
+
+  function elegir(clave) {
+    setVista(clave);
+    if (clave === "fallas") setFallasAbierta(true);
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-7xl pb-12">
+      <div className="mb-6">
+        <p className="mb-1 text-sm font-semibold text-indigo-600 dark:text-indigo-400">{tienda.nombre}</p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white md:text-3xl">Cobranza</h1>
+        <div role="tablist" aria-label="Vistas de cobranza" className="mt-4 inline-flex rounded-xl border border-slate-200 bg-white p-1 text-sm dark:border-slate-700 dark:bg-slate-900">
+          {VISTAS.map((v) => (
+            <button key={v.clave} id={`tab-${v.clave}`} type="button" role="tab" aria-selected={vista === v.clave} aria-controls={`panel-${v.clave}`}
+              onClick={() => elegir(v.clave)}
+              className={`rounded-lg px-4 py-2 font-medium ${vista === v.clave ? "bg-indigo-600 text-white" : "text-slate-600 hover:text-indigo-600 dark:text-slate-300"}`}>
+              {v.etiqueta}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div id="panel-cumplimiento" role="tabpanel" aria-labelledby="tab-cumplimiento" hidden={vista !== "cumplimiento"}>
+        <ReporteCobranza tienda={tienda} />
+      </div>
+      {fallasAbierta && (
+        <div id="panel-fallas" role="tabpanel" aria-labelledby="tab-fallas" hidden={vista !== "fallas"}>
+          <FallasDelDia tienda={tienda} />
+        </div>
+      )}
+    </div>
+  );
 }
 
 function ReporteCobranza({ tienda }) {
@@ -146,12 +196,10 @@ function ReporteCobranza({ tienda }) {
   const tieneClientes = (d) => d.programados > 0 || d.vencidos.programados > 0;
 
   return (
-    <div className="mx-auto w-full max-w-7xl pb-12">
+    <div>
       <header className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="mb-1 text-sm font-semibold text-indigo-600 dark:text-indigo-400">{tienda.nombre}</p>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white md:text-3xl">Reporte de cobranza</h1>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">
+          <p className="max-w-2xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">
             Compara las cuotas que había que cobrar cada día con lo que realmente se cobró, y muestra a qué clientes no se visitó.
             El domingo no tiene cuota: si un cliente paga ese día, cuenta como adelanto.
           </p>
