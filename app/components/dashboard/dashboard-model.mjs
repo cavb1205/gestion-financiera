@@ -79,3 +79,35 @@ export function leerAlertasCartera(data) {
     cartera: medida(data.cartera),
   };
 }
+
+/**
+ * Últimos 30 días desde los totales del reporte de Utilidad v2 (resumirReporte): mismas cifras que
+ * Reportes → Utilidad. Prestado = créditos no marcados como renovación (incluye históricos sin clasificar).
+ */
+export function resumenUltimosDias(tot) {
+  if (!tot) return null;
+  const v = (k) => num(tot[k]);
+  const interes = v("interesesCobrados");
+  const gastos = v("gastos");
+  const perdidas = v("capitalPerdidaDeclarado");
+  return {
+    cobrado: v("recaudos"), interes, gastos, perdidas, resultado: interes - gastos - perdidas,
+    retiros: v("utilidadesRetiradas"), aportes: v("aportes"),
+    prestado: v("capitalNuevos") + v("capitalSinClasificar"), renovado: v("capitalRenovado"),
+  };
+}
+
+/** Variación porcentual frente al período anterior (null si no hay base). */
+export function variacionPct(actual, anterior) {
+  if (actual === null || actual === undefined || !anterior) return null;
+  return ((actual - anterior) / Math.abs(anterior)) * 100;
+}
+
+/** Al día / en mora / vencido como % del saldo de la cartera (para la barra de composición). */
+export function composicionCartera(cartera) {
+  const total = cartera?.cartera?.saldo || 0;
+  if (!total) return null;
+  const vencido = (cartera.vencidos.saldo / total) * 100;
+  const mora = (cartera.enMora.saldo / total) * 100;
+  return { alDia: Math.max(0, 100 - vencido - mora), mora, vencido };
+}

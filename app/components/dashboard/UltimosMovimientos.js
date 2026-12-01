@@ -127,7 +127,7 @@ const UltimosMovimientos = ({ tienda, refreshKey = 0 }) => {
                   {m.tipo === "renovacion" ? (
                     <>
                       <span className="block whitespace-nowrap text-sm font-bold tabular-nums text-slate-500">{formatMoney(m.referencia)}</span>
-                      <span className="block whitespace-nowrap text-[9px] font-black uppercase tracking-wide text-slate-400">Sin mover caja</span>
+                      <span className="block whitespace-nowrap text-[9px] font-black uppercase tracking-wide text-slate-400">Refinancia</span>
                     </>
                   ) : (
                     <>
