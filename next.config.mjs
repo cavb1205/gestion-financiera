@@ -10,6 +10,12 @@ const nextConfig = {
         destination: '/dashboard/publicidad',
         permanent: true,
       },
+      {
+        // Visitas pasó a ser la pestaña «Fallas del día» de Cobranza.
+        source: '/dashboard/reportes/visitas',
+        destination: '/dashboard/reportes/cobranza?vista=fallas',
+        permanent: true,
+      },
     ];
   },
 };

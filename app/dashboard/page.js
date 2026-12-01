@@ -527,7 +527,7 @@ export default function DashboardPage() {
 
           {alertas.fallasHoy > 0 && (
             <button
-              onClick={() => router.push("/dashboard/reportes/visitas")}
+              onClick={() => router.push("/dashboard/reportes/cobranza?vista=fallas")}
               className="flex items-center gap-4 p-4 bg-amber-50 dark:bg-amber-900/15 border border-amber-200 dark:border-amber-800/40 rounded-2xl hover:border-amber-400 transition-all group text-left"
             >
               <div className="p-2.5 bg-amber-100 dark:bg-amber-900/30 text-amber-600 rounded-xl shrink-0 group-hover:scale-110 transition-transform">
