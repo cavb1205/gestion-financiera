@@ -269,6 +269,10 @@ Solo administradores de la ruta (o root); bloqueado si la ruta fue vencida por c
 
 Respuesta `version: 2`: `{contexto: {tiendaId, inicio, fin, hoy, zonaHoraria, diaSinCobro}, dias: [...], totales: {...}}`. Cada día (del más reciente al más antiguo): `fecha`, `en_curso`, `sin_cobro`, dinero como texto con 2 decimales (`esperado`, `cobrado_de_cuotas`, `pendiente`, `recaudo`), conteos (`programados`, `con_pago`, `adelantados`, `sin_pago`, `no_visitados`), `cumplimiento_pct` (`null` sin cuotas) y `vencidos: {programados, con_pago, sin_pago, no_visitados, cobrado}`. Si `inicio == fin` agrega `creditos: [{venta_id, cliente_id, cliente, cuota, abonado, pendiente, estado, vencido}]`, con `estado` en `con_abono` · `adelantado` · `sin_abono` (visitado sin pago) · `sin_registro` (no visitado).
 
+#### Reporte de rentabilidad — `GET /tiendas/reportes/rentabilidad/<fecha>/t/<tienda_id>/`
+
+Solo administradores de la ruta (o root); bloqueado si la ruta fue vencida por corrección administrativa; `fecha` ≤ hoy de la ruta. Solo lectura (`Tiendas/reporte_rentabilidad.py`): reutiliza `agente_rentabilidad.rentabilidad_ruta` (interés cobrado con capital primero, como el reporte de utilidad). Analiza las 8 semanas que terminan en `fecha`. Respuesta `version: 1`: `contexto {tiendaId, hasta, hoy, desde, semanas, zonaHoraria}`, `ultimas_4_semanas` y `cuatro_semanas_anteriores` (cobrado, interes_cobrado, capital_recuperado, gastos_operacion, gastos_extraordinarios, ajustes_caja_como_gasto, perdidas_declaradas, utilidad_operativa, utilidad_neta, retiros, aportes, prestado_nuevo, creditos_nuevos, renovaciones, flujo_caja, margen_pct, retiros_pct_de_la_utilidad), `serie` (8 semanas, la primera termina en `fecha`), `capital`, `rentabilidad {mensual_pct, neta_mensual_pct}`, `riesgo`, `gastos_extraordinarios`, `ajustes_caja_como_gasto`, `gastos_operacion_por_tipo`. No expone el retiro sugerido, el mínimo ni el veredicto del informe de Jarvis.
+
 ### 5.4 Membresías — ciclo de vida
 
 **Estados**: `Activa` · `Pendiente Pago` · `Pre-activada` · `Vencida`
