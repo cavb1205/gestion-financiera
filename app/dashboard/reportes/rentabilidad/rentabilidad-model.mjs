@@ -35,6 +35,41 @@ function periodo(p) {
   return r;
 }
 
+/** Cuadre de caja de las últimas 4 semanas (bitácora de caja). null si el backend no lo envía. */
+function leerCaja(c) {
+  if (!c || !FECHA.test(c.desde || "") || !FECHA.test(c.hasta || "")) return null;
+  if (c.sin_historial) return { desde: c.desde, hasta: c.hasta, sinHistorial: true };
+  const o = c.ociosa || {};
+  return {
+    desde: c.desde, hasta: c.hasta, sinHistorial: false,
+    historialDesde: FECHA.test(c.historial_desde || "") ? c.historial_desde : null, parcial: Boolean(c.parcial),
+    inicial: parseMoney(c.inicial), final: parseMoney(c.final), variacion: parseMoney(c.variacion),
+    cobrado: parseMoney(c.entradas?.cobrado), aportes: parseMoney(c.entradas?.aportes),
+    prestado: parseMoney(c.salidas?.prestado), gastos: parseMoney(c.salidas?.gastos), retiros: parseMoney(c.salidas?.retiros),
+    ajustes: parseMoney(c.ajustes),
+    correcciones: { movimientos: Number(c.correcciones?.movimientos) || 0, neto: parseMoney(c.correcciones?.neto) },
+    cuadra: c.cuadra === true, diferencia: parseMoney(c.diferencia),
+    ociosa: {
+      diasDeCobro: Number(o.dias_de_cobro) || 0, cobroDiario: numeroONull(o.cobro_diario_promedio),
+      cajaPromedio: numeroONull(o.caja_promedio_al_cierre),
+      diasAlFinal: numeroONull(o.dias_de_cobro_en_caja_al_final), diasPromedio: numeroONull(o.dias_de_cobro_en_caja_promedio),
+    },
+  };
+}
+
+/** Líneas del cuadre en orden: caja inicial, entradas (+), salidas (−) y caja final. */
+export function lineasCuadre(caja) {
+  const lineas = [
+    { clave: "cobrado", etiqueta: "Abonos cobrados", valor: caja.cobrado, signo: 1 },
+    { clave: "aportes", etiqueta: "Aportes de capital", valor: caja.aportes, signo: 1 },
+    { clave: "prestado", etiqueta: "Créditos nuevos desembolsados", valor: caja.prestado, signo: -1 },
+    { clave: "gastos", etiqueta: "Gastos", valor: caja.gastos, signo: -1 },
+    { clave: "retiros", etiqueta: "Retiros de utilidad", valor: caja.retiros, signo: -1 },
+  ];
+  if (caja.ajustes) lineas.push({ clave: "ajustes", etiqueta: "Ajustes de caja", valor: Math.abs(caja.ajustes), signo: Math.sign(caja.ajustes) });
+  return lineas;
+}
+
 const gasto = (g) => ({ fecha: g?.fecha || "", tipo: g?.tipo || "Sin categoría", valor: parseMoney(g?.valor),
   comentario: g?.comentario || "", registradoPor: g?.registrado_por || "" });
 
@@ -68,6 +103,7 @@ export function leerRespuestaRentabilidad(data, hasta, tiendaId) {
     extraordinarios: (data.gastos_extraordinarios || []).map(gasto),
     ajustesCaja: (data.ajustes_caja_como_gasto || []).map(gasto),
     gastosPorTipo: (data.gastos_operacion_por_tipo || []).map((g) => ({ tipo: g.tipo || "Sin categoría", valor: parseMoney(g.valor) })),
+    caja: leerCaja(data.caja),
   };
 }
 
@@ -101,6 +137,15 @@ export function crearCsvRentabilidad(reporte, nombreRuta) {
     ["Capital invertido", reporte.capital.invertido], ["Cambio del capital en cartera en 4 semanas %", reporte.capital.cambioPct ?? ""],
     [], ["Semana hasta", "Intereses cobrados", "Gastos de operación", "Gastos extraordinarios", "Utilidad operativa"]);
   for (const s of reporte.serie) filas.push([s.hasta, s.interes, s.gastos, s.extraordinarios, s.utilidad]);
+  const caja = reporte.caja;
+  if (caja && !caja.sinHistorial) {
+    filas.push([], ["Cuadre de caja", `${caja.desde} a ${caja.hasta}`], ["Caja al inicio", caja.inicial]);
+    for (const l of lineasCuadre(caja)) filas.push([l.etiqueta, l.signo * l.valor]);
+    filas.push(["Caja al final", caja.final], ["Cuadra con el registro de caja", caja.cuadra ? "Sí" : `No (diferencia ${caja.diferencia})`],
+      ["Correcciones y reversas incluidas", caja.correcciones.movimientos, caja.correcciones.neto],
+      ["Cobro promedio por día de cobro", caja.ociosa.cobroDiario ?? ""], ["Caja promedio al cierre del día", caja.ociosa.cajaPromedio ?? ""],
+      ["Días de cobro en caja al final", caja.ociosa.diasAlFinal ?? ""], ["Días de cobro en caja en promedio", caja.ociosa.diasPromedio ?? ""]);
+  }
   if (reporte.extraordinarios.length) {
     filas.push([], ["Gastos extraordinarios (últimas 4 semanas)", "Tipo", "Valor", "Comentario"]);
     for (const g of reporte.extraordinarios) filas.push([g.fecha, g.tipo, g.valor, g.comentario]);

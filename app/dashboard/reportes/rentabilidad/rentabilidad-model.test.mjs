@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  crearCsvRentabilidad, leerRespuestaRentabilidad, retirosSobreUtilidad, variacion,
+  crearCsvRentabilidad, leerRespuestaRentabilidad, lineasCuadre, retirosSobreUtilidad, variacion,
 } from "./rentabilidad-model.mjs";
 
 const periodo = (x = {}) => ({
@@ -67,4 +67,42 @@ test("CSV con la comparación, la serie y sin fórmulas", () => {
   assert.match(csv, /"Utilidad operativa","700000","900000","28.6"/);
   assert.match(csv, /"2026-11-30","300000","75000","0","225000"/);
   assert.match(csv, /"'=carro"/);
+});
+
+const caja = (x = {}) => ({
+  desde: "2026-11-03", hasta: "2026-11-30", sin_historial: false, historial_desde: "2026-08-17", parcial: false,
+  inicial: 2468002, final: 2682002, entradas: { cobrado: 27328000, aportes: 0 },
+  salidas: { prestado: 22450000, gastos: 4664000, retiros: 0 }, ajustes: 0, variacion: 214000,
+  correcciones: { movimientos: 37, neto: -2561200 }, diferencia: 0, cuadra: true,
+  ociosa: { dias_de_cobro: 24, cobro_diario_promedio: 1138666.67, caja_promedio_al_cierre: 2492787.71,
+    dias_de_cobro_en_caja_al_final: 2.4, dias_de_cobro_en_caja_promedio: 2.2 }, ...x,
+});
+
+test("lee el cuadre de caja y sus líneas suman la variación", () => {
+  const c = leerRespuestaRentabilidad(respuesta({ caja: caja() }), "2026-11-30", 4).caja;
+  assert.equal(c.cuadra, true);
+  assert.equal(c.ociosa.diasAlFinal, 2.4);
+  assert.equal(c.ociosa.cobroDiario, 1138666.67);
+  const lineas = lineasCuadre(c);
+  assert.deepEqual(lineas.map((l) => l.clave), ["cobrado", "aportes", "prestado", "gastos", "retiros"]);
+  assert.equal(c.inicial + lineas.reduce((s, l) => s + l.signo * l.valor, 0), c.final);
+  const conAjuste = lineasCuadre(leerRespuestaRentabilidad(respuesta({ caja: caja({ ajustes: -5000 }) }), "2026-11-30", 4).caja);
+  assert.deepEqual(conAjuste.at(-1), { clave: "ajustes", etiqueta: "Ajustes de caja", valor: 5000, signo: -1 });
+});
+
+test("sin bloque de caja, sin historial o con historial parcial", () => {
+  assert.equal(leerRespuestaRentabilidad(respuesta(), "2026-11-30", 4).caja, null);
+  assert.deepEqual(leerRespuestaRentabilidad(respuesta({ caja: { desde: "2026-11-03", hasta: "2026-11-30", sin_historial: true } }), "2026-11-30", 4).caja,
+    { desde: "2026-11-03", hasta: "2026-11-30", sinHistorial: true });
+  const p = leerRespuestaRentabilidad(respuesta({ caja: caja({ parcial: true, historial_desde: "2026-11-10" }) }), "2026-11-30", 4).caja;
+  assert.equal(p.parcial, true);
+  assert.equal(p.historialDesde, "2026-11-10");
+});
+
+test("el CSV incluye el cuadre de caja", () => {
+  const csv = crearCsvRentabilidad(leerRespuestaRentabilidad(respuesta({ caja: caja() }), "2026-11-30", 4), "Ruta");
+  assert.match(csv, /"Caja al inicio","2468002"/);
+  assert.match(csv, /"Créditos nuevos desembolsados","-22450000"/);
+  assert.match(csv, /"Cuadra con el registro de caja","Sí"/);
+  assert.match(csv, /"Días de cobro en caja al final","2.4"/);
 });
