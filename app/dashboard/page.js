@@ -32,55 +32,32 @@ import PendientesRevision from "../components/dashboard/PendientesRevision";
 import { puedeVerAlertas } from "../utils/alertas.mjs";
 import { SkeletonCard } from "../components/Skeleton";
 import { formatMoney, parseLocalDate } from "../utils/format";
-import { getRiesgoCartera } from "../utils/cartera";
+import { formatAppDate, formatAppTime, getAppDateString } from "../utils/datetime";
+import { leerAlertasCartera } from "../components/dashboard/dashboard-model.mjs";
 
-const CHILE_TIME_ZONE = "America/Santiago";
-
-const getChileDateParts = () => {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: CHILE_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date());
-  return parts.reduce((values, part) => {
-    if (part.type !== "literal") values[part.type] = Number(part.value);
-    return values;
-  }, {});
-};
-
-const getChileToday = () => {
-  const { year, month, day } = getChileDateParts();
-  return new Date(year, month - 1, day);
-};
-
-const getChileDateString = () => {
-  const { year, month, day } = getChileDateParts();
-  return [year, String(month).padStart(2, "0"), String(day).padStart(2, "0")].join("-");
-};
+// Todas las fechas del dashboard usan la zona horaria de la ruta (no la del equipo ni la de Chile).
+const hoyDeRuta = (zona) => parseLocalDate(getAppDateString(0, new Date(), zona));
 
 const formatDate = (s) => {
   const date = parseLocalDate(s);
   return date
-    ? date.toLocaleDateString("es-CL", { day: "numeric", month: "short", year: "numeric" })
+    ? date.toLocaleDateString("es", { day: "numeric", month: "short", year: "numeric" })
     : "—";
 };
 
-const calcDiasRestantes = (s) => {
+const calcDiasRestantes = (s, hoy) => {
   const vence = parseLocalDate(s);
-  if (!vence) return null;
-  const hoy = getChileToday();
+  if (!vence || !hoy) return null;
   const venceUtc = Date.UTC(vence.getFullYear(), vence.getMonth(), vence.getDate());
   const hoyUtc = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
   return Math.round((venceUtc - hoyUtc) / 86400000);
 };
 
 // Espejo del backend: Activa → Pendiente Pago (gracia 1d) → Vencida (bloqueo V+2)
-const calcEstadoMembresia = (s, estado, preActivadaHasta, vencidaManualmente) => {
+const calcEstadoMembresia = (s, estado, preActivadaHasta, vencidaManualmente, hoy) => {
   if (vencidaManualmente) return "expired";
   const vence = parseLocalDate(s);
-  if (!vence) return "unknown";
-  const hoy = getChileToday();
+  if (!vence || !hoy) return "unknown";
   const preHasta = preActivadaHasta
     ? parseLocalDate(preActivadaHasta)
     : null;
@@ -102,9 +79,11 @@ export default function DashboardPage() {
   const [dashboardError, setDashboardError] = useState("");
   const [alertasError, setAlertasError] = useState("");
   const [lastUpdated, setLastUpdated] = useState(null);
-  const [alertas, setAlertas] = useState({ vencidos: 0, moraGrave: 0, montoMora: 0, montoMoraGrave: 0, fallasHoy: 0, proximosVencer: 0, montoProximosVencer: 0, riesgoCritico: 0, montoRiesgoCritico: 0 });
+  // Vencidos y en mora vienen del backend con las reglas de Evolución de la mora y no se cruzan.
+  const [alertas, setAlertas] = useState({ vencidos: 0, montoVencidos: 0, enMora: 0, montoMora: 0, mas30: 0, fallasHoy: 0, proximosVencer: 0, montoProximosVencer: 0 });
   const [ventasActivas, setVentasActivas] = useState([]);
   const tiendaId = selectedStore?.tienda?.id;
+  const zonaRuta = selectedStore?.tienda?.zona_horaria;
   const activeStoreIdRef = useRef(tiendaId);
   const selectedStoreRef = useRef(selectedStore);
   selectedStoreRef.current = selectedStore;
@@ -147,34 +126,26 @@ export default function DashboardPage() {
   const fetchAlertas = useCallback(async (id = tiendaId) => {
     if (!id) return null;
     try {
-      const fechaHoy = getChileDateString();
-      const [activosResponse, recaudosResponse] = await Promise.all([
+      const fechaHoy = getAppDateString(0, new Date(), zonaRuta);
+      const [activosResponse, recaudosResponse, carteraResponse] = await Promise.all([
         apiFetch(`/ventas/activas/t/${id}/`),
         apiFetch(`/recaudos/list/${fechaHoy}/t/${id}/?vista=lista`),
+        apiFetch(`/tiendas/dashboard/alertas/t/${id}/`),
       ]);
-      if (!activosResponse.ok) {
-        throw new Error(await getApiError(activosResponse, "No se pudieron actualizar las ventas activas."));
+      for (const [res, mensaje] of [[activosResponse, "No se pudieron actualizar las ventas activas."],
+        [recaudosResponse, "No se pudieron actualizar los recaudos de hoy."],
+        [carteraResponse, "No se pudieron actualizar las alertas de cartera."]]) {
+        if (!res.ok) throw new Error(await getApiError(res, mensaje));
       }
-      if (!recaudosResponse.ok) {
-        throw new Error(await getApiError(recaudosResponse, "No se pudieron actualizar los recaudos de hoy."));
-      }
-      const [activosData, recaudosData] = await Promise.all([
-        activosResponse.json(),
-        recaudosResponse.json(),
+      const [activosData, recaudosData, carteraData] = await Promise.all([
+        activosResponse.json(), recaudosResponse.json(), carteraResponse.json(),
       ]);
       if (activeStoreIdRef.current !== id) return null;
       const activos = Array.isArray(activosData) ? activosData : [];
       setVentasActivas(activos);
       const recaudosHoy = Array.isArray(recaudosData) ? recaudosData : [];
-      const vencidos = activos.filter(c => c.estado_venta === "Vencido");
-      const perfilesRiesgo = activos.map((credito) => ({ credito, riesgo: getRiesgoCartera(credito) }));
-      const enMora = perfilesRiesgo.filter(({ riesgo }) => riesgo.enMora);
-      const moraGrave = perfilesRiesgo.filter(({ riesgo }) => riesgo.prioridad.rank >= 2);
-      const montoMora = enMora.reduce((acc, { credito }) => acc + Math.round(parseFloat(credito.saldo_actual) || 0), 0);
-      const montoMoraGrave = moraGrave.reduce((acc, { credito }) => acc + Math.round(parseFloat(credito.saldo_actual) || 0), 0);
-      const riesgoCritico = perfilesRiesgo.filter(({ riesgo }) => riesgo.nivelDeterioro === 3);
-      const montoRiesgoCritico = riesgoCritico.reduce((acc, { credito }) => acc + Math.round(parseFloat(credito.saldo_actual) || 0), 0);
-      const fallasHoy = recaudosHoy.filter(r => r.visita_blanco).length;
+      const cartera = leerAlertasCartera(carteraData);
+      const fallasHoy = recaudosHoy.filter(r => r.visita_blanco && !r.es_renovacion).length;
       const proximosVencer = activos.filter(c => {
         if (c.estado_venta !== "Vigente" && c.estado_venta !== "Atrasado") return false;
         const cuotas = parseFloat(c.cuotas);
@@ -186,15 +157,14 @@ export default function DashboardPage() {
       });
       const montoProximosVencer = proximosVencer.reduce((acc, c) => acc + Math.round(parseFloat(c.saldo_actual) || 0), 0);
       setAlertas({
-        vencidos: vencidos.length,
-        moraGrave: moraGrave.length,
-        montoMora,
-        montoMoraGrave,
+        vencidos: cartera.vencidos.creditos,
+        montoVencidos: cartera.vencidos.saldo,
+        enMora: cartera.enMora.creditos,
+        montoMora: cartera.enMora.saldo,
+        mas30: cartera.enMora.mas30.creditos,
         fallasHoy,
         proximosVencer: proximosVencer.length,
         montoProximosVencer,
-        riesgoCritico: riesgoCritico.length,
-        montoRiesgoCritico,
       });
       setAlertasError("");
       setLastUpdated(new Date());
@@ -205,7 +175,7 @@ export default function DashboardPage() {
       }
       return null;
     }
-  }, [tiendaId]);
+  }, [tiendaId, zonaRuta]);
 
   useEffect(() => {
     activeStoreIdRef.current = tiendaId;
@@ -244,36 +214,36 @@ export default function DashboardPage() {
   }
 
   const t = tienda.tienda;
-  const dias = calcDiasRestantes(tienda.fecha_vencimiento);
+  const hoyRuta = hoyDeRuta(t.zona_horaria || zonaRuta);
+  const dias = calcDiasRestantes(tienda.fecha_vencimiento, hoyRuta);
   const memStatus = calcEstadoMembresia(
     tienda.fecha_vencimiento,
     tienda.estado,
     tienda.pre_activada_hasta,
-    selectedStore?.vencida_manualmente || tienda.vencida_manualmente
+    selectedStore?.vencida_manualmente || tienda.vencida_manualmente,
+    hoyRuta
   );
   const cajaNegativa = Number(t.caja ?? 0) < 0;
   const cajaPositiva = !cajaNegativa;
-  const requiereAtencion = cajaNegativa || alertas.vencidos > 0 || alertas.moraGrave > 0 || alertas.fallasHoy > 0 || alertas.proximosVencer > 0 || alertas.riesgoCritico > 0;
+  const requiereAtencion = cajaNegativa || alertas.vencidos > 0 || alertas.enMora > 0 || alertas.fallasHoy > 0 || alertas.proximosVencer > 0;
   const estadoOperativo = dashboardError || alertasError
     ? "Datos desactualizados"
-    : alertas.riesgoCritico > 0
-      ? "Riesgo crítico"
-      : requiereAtencion
-        ? "Requiere atención"
-        : "Operativo";
+    : requiereAtencion
+      ? "Requiere atención"
+      : "Al día";
   const estadoOperativoClasses = dashboardError || alertasError
     ? "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
-    : alertas.riesgoCritico > 0 || cajaNegativa
+    : cajaNegativa
       ? "bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-400"
       : requiereAtencion
         ? "bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400"
         : "bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-400";
 
   // Ruta nueva: aún sin ventas (históricas ni activas) — se atenúa la "pared de ceros".
-  // t.ventas_netas === undefined significa que el detalle completo aún no cargó.
+  // t.cantidad_ventas === undefined significa que el detalle completo aún no cargó.
   const esRutaNueva =
-    t.ventas_netas !== undefined &&
-    (parseFloat(t.ventas_netas) || 0) === 0 &&
+    t.cantidad_ventas !== undefined &&
+    (Number(t.cantidad_ventas) || 0) === 0 &&
     (parseFloat(t.dinero_x_cobrar) || 0) === 0 &&
     ventasActivas.length === 0;
 
@@ -338,7 +308,7 @@ export default function DashboardPage() {
     );
   }
 
-  const today = new Intl.DateTimeFormat("es-CL", { timeZone: CHILE_TIME_ZONE, weekday: "long", day: "numeric", month: "long" }).format(new Date());
+  const today = formatAppDate(new Date(), { weekday: "long", day: "numeric", month: "long" }, t.zona_horaria || zonaRuta);
 
   return (
     <div className="pb-16 space-y-8">
@@ -350,7 +320,7 @@ export default function DashboardPage() {
           <h1 className="text-2xl md:text-3xl font-black text-slate-800 dark:text-white tracking-tight leading-none">{t.nombre}</h1>
           <div className="flex items-center gap-2 mt-2.5">
             <span className={`inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full ${estadoOperativoClasses}`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${dashboardError || alertasError ? "bg-slate-500" : alertas.riesgoCritico > 0 || cajaNegativa ? "bg-rose-500" : requiereAtencion ? "bg-amber-500" : "bg-emerald-500 animate-pulse"}`} />
+              <span className={`w-1.5 h-1.5 rounded-full ${dashboardError || alertasError ? "bg-slate-500" : cajaNegativa ? "bg-rose-500" : requiereAtencion ? "bg-amber-500" : "bg-emerald-500 animate-pulse"}`} />
               {estadoOperativo}
             </span>
             <span className={`text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full ${
@@ -375,7 +345,7 @@ export default function DashboardPage() {
         <div className="flex items-center gap-2 shrink-0 mt-1">
           {lastUpdated && (
             <span className="hidden sm:block text-[9px] font-bold text-slate-400 uppercase tracking-widest">
-              Actualizado {lastUpdated.toLocaleTimeString("es-CL", { timeZone: CHILE_TIME_ZONE, hour: "2-digit", minute: "2-digit" })}
+              Actualizado {formatAppTime(lastUpdated, undefined, t.zona_horaria || zonaRuta)}
             </span>
           )}
           <button
@@ -443,7 +413,7 @@ export default function DashboardPage() {
       )}
 
       {/* ── Alertas operativas ──────────────────────────────────── */}
-      {(alertas.vencidos > 0 || alertas.moraGrave > 0 || alertas.fallasHoy > 0 || cajaNegativa || alertas.proximosVencer > 0 || alertas.riesgoCritico > 0) && (
+      {(alertas.vencidos > 0 || alertas.enMora > 0 || alertas.fallasHoy > 0 || cajaNegativa || alertas.proximosVencer > 0) && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {alertas.proximosVencer > 0 && (
             <button
@@ -469,6 +439,7 @@ export default function DashboardPage() {
             <button
               onClick={() => router.push("/dashboard/reportes/cartera")}
               className="flex items-center gap-4 p-4 bg-rose-50 dark:bg-rose-900/15 border border-rose-200 dark:border-rose-800/40 rounded-2xl hover:border-rose-400 transition-all group text-left"
+              aria-label={`${alertas.vencidos} créditos vencidos, ${formatMoney(alertas.montoVencidos)} por cobrar`}
             >
               <div className="p-2.5 bg-rose-100 dark:bg-rose-900/30 text-rose-600 rounded-xl shrink-0 group-hover:scale-110 transition-transform">
                 <FiAlertTriangle size={18} />
@@ -478,16 +449,16 @@ export default function DashboardPage() {
                   {alertas.vencidos} crédito{alertas.vencidos !== 1 ? "s" : ""} vencido{alertas.vencidos !== 1 ? "s" : ""}
                 </p>
                 <p className="text-[10px] font-bold text-rose-500/70 uppercase tracking-widest">
-                  {formatMoney(alertas.montoMora)} en mora
+                  {formatMoney(alertas.montoVencidos)} · pasaron su fecha final
                 </p>
               </div>
               <FiChevronRight className="text-rose-300 group-hover:translate-x-1 transition-transform shrink-0" size={16} />
             </button>
           )}
 
-          {alertas.moraGrave > 0 && (
+          {alertas.enMora > 0 && (
             <button
-              onClick={() => router.push("/dashboard/reportes/cartera")}
+              onClick={() => router.push("/dashboard/reportes/mora")}
               className="flex items-center gap-4 p-4 bg-orange-50 dark:bg-orange-900/15 border border-orange-200 dark:border-orange-800/40 rounded-2xl hover:border-orange-400 transition-all group text-left"
             >
               <div className="p-2.5 bg-orange-100 dark:bg-orange-900/30 text-orange-600 rounded-xl shrink-0 group-hover:scale-110 transition-transform">
@@ -495,33 +466,13 @@ export default function DashboardPage() {
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-black text-orange-700 dark:text-orange-400 tracking-tight">
-                  {alertas.moraGrave} crédito{alertas.moraGrave !== 1 ? "s" : ""} requiere{alertas.moraGrave === 1 ? "" : "n"} gestión
+                  {alertas.enMora} crédito{alertas.enMora !== 1 ? "s" : ""} en mora
                 </p>
-                <p className="text-[10px] font-bold text-orange-500/70 uppercase tracking-widest">
-                  Riesgo urgente · {formatMoney(alertas.montoMoraGrave)} comprometido
+                <p className="text-[10px] font-bold text-orange-500/80 uppercase tracking-widest">
+                  {formatMoney(alertas.montoMora)}{alertas.mas30 > 0 ? ` · ${alertas.mas30} con más de 30 días sin abonar` : " · sin abonar a tiempo"}
                 </p>
               </div>
               <FiChevronRight className="text-orange-300 group-hover:translate-x-1 transition-transform shrink-0" size={16} />
-            </button>
-          )}
-
-          {alertas.riesgoCritico > 0 && (
-            <button
-              onClick={() => router.push("/dashboard/reportes/cartera")}
-              className="flex items-center gap-4 p-4 bg-rose-100/60 dark:bg-rose-950/30 border border-rose-300 dark:border-rose-800/50 rounded-2xl hover:border-rose-500 transition-all group text-left"
-            >
-              <div className="p-2.5 bg-rose-200/70 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300 rounded-xl shrink-0 group-hover:scale-110 transition-transform">
-                <FiAlertTriangle size={18} />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-black text-rose-800 dark:text-rose-300 tracking-tight">
-                  {alertas.riesgoCritico} crédito{alertas.riesgoCritico !== 1 ? "s" : ""} en riesgo crítico
-                </p>
-                <p className="text-[10px] font-bold text-rose-600/70 dark:text-rose-400/70 uppercase tracking-widest">
-                  Umbral según frecuencia · {formatMoney(alertas.montoRiesgoCritico)} comprometido
-                </p>
-              </div>
-              <FiChevronRight className="text-rose-400 group-hover:translate-x-1 transition-transform shrink-0" size={16} />
             </button>
           )}
 
@@ -538,7 +489,7 @@ export default function DashboardPage() {
                   {alertas.fallasHoy} visita{alertas.fallasHoy !== 1 ? "s" : ""} fallida{alertas.fallasHoy !== 1 ? "s" : ""} hoy
                 </p>
                 <p className="text-[10px] font-bold text-amber-500/70 uppercase tracking-widest">
-                  Clientes no contactados
+                  Ver motivos
                 </p>
               </div>
               <FiChevronRight className="text-amber-300 group-hover:translate-x-1 transition-transform shrink-0" size={16} />
@@ -603,22 +554,24 @@ export default function DashboardPage() {
             : "bg-rose-600 border-rose-500 shadow-xl shadow-rose-200/40 dark:shadow-none"
         }`}>
           <p className="text-[9px] font-black text-white/60 uppercase tracking-widest mb-3">Caja</p>
-          <p className="text-2xl md:text-3xl font-black text-white tracking-tighter leading-none mb-1">{formatMoney(t.caja)}</p>
+          <p className="relative z-10 whitespace-nowrap text-xl sm:text-2xl lg:text-xl xl:text-2xl 2xl:text-3xl font-black text-white tracking-tighter leading-none mb-1">{formatMoney(t.caja)}</p>
           <p className="text-[10px] font-black text-white/50 uppercase tracking-widest">{cajaPositiva ? "Disponible" : "Revisar"}</p>
-          <FiDollarSign className="absolute -right-3 -bottom-3 text-white/10" size={72} />
+          <FiDollarSign aria-hidden="true" className="pointer-events-none absolute z-0 -right-3 -bottom-3 text-white/10" size={72} />
         </div>
 
         {/* Ventas del mes */}
         <div className="glass rounded-[1.75rem] p-5 md:p-6 border-white/60 dark:border-slate-800 relative overflow-hidden">
           <div className="flex items-center justify-between mb-3">
-            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Ventas Mes</p>
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Prestado este mes</p>
             <div className="p-1.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 rounded-lg">
               <FiTrendingUp size={13} />
             </div>
           </div>
-          <p className="text-2xl md:text-3xl font-black text-slate-800 dark:text-white tracking-tighter leading-none mb-1">{formatMoney(t.ventas_netas_mes)}</p>
-          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Capital colocado</p>
-          <FiTrendingUp className="absolute -right-3 -bottom-3 text-slate-100 dark:text-slate-800" size={72} />
+          <p className="relative z-10 whitespace-nowrap text-xl sm:text-2xl lg:text-xl xl:text-2xl 2xl:text-3xl font-black text-slate-800 dark:text-white tracking-tighter leading-none mb-1">{formatMoney(t.ventas_nuevas_mes ?? t.ventas_netas_mes)}</p>
+          <p className="relative z-10 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+            {Number(t.renovaciones_mes) > 0 ? `+ ${formatMoney(t.renovaciones_mes)} renovado` : "Créditos nuevos"}
+          </p>
+          <FiTrendingUp aria-hidden="true" className="pointer-events-none absolute z-0 -right-3 -bottom-3 text-slate-100 dark:text-slate-800" size={72} />
         </div>
 
         {/* Por cobrar */}
@@ -629,9 +582,9 @@ export default function DashboardPage() {
               <FiActivity size={13} />
             </div>
           </div>
-          <p className="text-2xl md:text-3xl font-black text-slate-800 dark:text-white tracking-tighter leading-none mb-2">{formatMoney(t.dinero_x_cobrar)}</p>
-          {(t.caja + t.dinero_x_cobrar) > 0 && (
-            <div>
+          <p className="relative z-10 whitespace-nowrap text-xl sm:text-2xl lg:text-xl xl:text-2xl 2xl:text-3xl font-black text-slate-800 dark:text-white tracking-tighter leading-none mb-2">{formatMoney(t.dinero_x_cobrar)}</p>
+          {(Number(t.caja) + Number(t.dinero_x_cobrar)) > 0 && Number(t.caja) >= 0 && (
+            <div className="relative z-10">
               <div className="flex justify-between mb-1">
                 <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">En calle</span>
                 <span className="text-[9px] font-black text-blue-500">{Math.round((t.dinero_x_cobrar / (t.caja + t.dinero_x_cobrar)) * 100)}%</span>
@@ -644,25 +597,22 @@ export default function DashboardPage() {
               </div>
             </div>
           )}
-          <FiActivity className="absolute -right-3 -bottom-3 text-slate-100 dark:text-slate-800" size={72} />
+          <FiActivity aria-hidden="true" className="pointer-events-none absolute z-0 -right-3 -bottom-3 text-slate-100 dark:text-slate-800" size={72} />
         </div>
 
         {/* Recaudos hoy */}
         <div className="glass rounded-[1.75rem] p-5 md:p-6 border-white/60 dark:border-slate-800 relative overflow-hidden">
           <div className="flex items-center justify-between mb-3">
-            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Recaudos Hoy</p>
+            <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Cobrado hoy</p>
             <div className="p-1.5 bg-amber-50 dark:bg-amber-900/30 text-amber-600 rounded-lg">
               <FiClock size={13} />
             </div>
           </div>
-          <p className="text-2xl md:text-3xl font-black text-slate-800 dark:text-white tracking-tighter leading-none mb-1">{formatMoney(t.recaudos_dia)}</p>
-          {t.ventas_netas_dia > 0 && (
-            <p className="text-[10px] font-bold text-slate-400">+{formatMoney(t.ventas_netas_dia)} ventas</p>
-          )}
-          {t.ventas_netas_dia === 0 && (
-            <p className="text-[10px] font-black text-slate-300 uppercase tracking-widest">Sin ventas hoy</p>
-          )}
-          <FiClock className="absolute -right-3 -bottom-3 text-slate-100 dark:text-slate-800" size={72} />
+          <p className="relative z-10 whitespace-nowrap text-xl sm:text-2xl lg:text-xl xl:text-2xl 2xl:text-3xl font-black text-slate-800 dark:text-white tracking-tighter leading-none mb-1">{formatMoney(t.recaudos_dia)}</p>
+          <p className="relative z-10 text-[10px] font-bold text-slate-400">
+            {Number(t.ventas_nuevas_dia ?? t.ventas_netas_dia) > 0 ? `Prestado hoy: ${formatMoney(t.ventas_nuevas_dia ?? t.ventas_netas_dia)}` : "Sin créditos nuevos hoy"}
+          </p>
+          <FiClock aria-hidden="true" className="pointer-events-none absolute z-0 -right-3 -bottom-3 text-slate-100 dark:text-slate-800" size={72} />
         </div>
 
       </div>

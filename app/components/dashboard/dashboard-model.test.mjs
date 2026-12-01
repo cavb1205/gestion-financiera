@@ -1,0 +1,73 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { etiquetaFechaRuta, leerAlertasCartera, mapearMovimientos, plataEnCaja, resumenPeriodo } from "./dashboard-model.mjs";
+
+const tienda = {
+  caja: 1000000, dinero_x_cobrar: 3000000,
+  gastos_mes: 300000, utilidades_mes: 500000, aportes_mes: 0,
+  ventas_netas_mes: 5000000, utilidad_estimada_mes: 1000000, perdidas_mes: 50000,
+  interes_cobrado_mes: 900000, ventas_nuevas_mes: 4600000, renovaciones_mes: 400000, perdidas_capital_mes: 100000,
+  gastos: 2000000, utilidades: 3000000, inversion: 1000000, perdidas: 700000, ingresos_ventas_finalizadas: 9000000,
+  interes_cobrado_total: 8500000, perdidas_capital_total: 400000,
+};
+
+test("usa el interés cobrado, el prestado sin renovaciones y el capital perdido", () => {
+  const r = resumenPeriodo(tienda, "mes");
+  assert.equal(r.estimado, false);
+  assert.deepEqual([r.interes, r.prestado, r.renovado, r.gastos, r.perdidas, r.retiros], [900000, 4600000, 400000, 300000, 100000, 500000]);
+  assert.equal(r.resultado, 500000);
+  assert.equal(Math.round(r.margen), 56);
+  assert.deepEqual(Object.values(r.reparto).map(Math.round), [33, 11, 56]);
+  const total = resumenPeriodo(tienda, "total");
+  assert.deepEqual([total.interes, total.perdidas, total.gastos, total.resultado], [8500000, 400000, 2000000, 6100000]);
+});
+
+test("sin los campos nuevos cae en los históricos y lo marca como estimado", () => {
+  const viejo = { gastos_mes: 300000, ventas_netas_mes: 5000000, utilidad_estimada_mes: 1000000, perdidas_mes: 50000 };
+  const r = resumenPeriodo(viejo, "mes");
+  assert.equal(r.estimado, true);
+  assert.deepEqual([r.interes, r.prestado, r.perdidas, r.resultado], [1000000, 5000000, 50000, 650000]);
+});
+
+test("período sin movimientos y resultado negativo", () => {
+  const vacio = resumenPeriodo({ interes_cobrado_mes: 0 }, "mes");
+  assert.equal(vacio.margen, null);
+  assert.equal(vacio.reparto, null);
+  const negativo = resumenPeriodo({ interes_cobrado_mes: 100, gastos_mes: 300 }, "mes");
+  assert.equal(negativo.resultado, -200);
+  assert.deepEqual(negativo.reparto, { gastos: 100, perdidas: 0, resultado: 0 });
+});
+
+test("plata en caja y etiquetas con la fecha de la ruta", () => {
+  assert.equal(plataEnCaja(tienda), 25);
+  assert.equal(plataEnCaja({ caja: -10, dinero_x_cobrar: 0 }), null);
+  assert.equal(etiquetaFechaRuta("2026-12-01", { month: "long" }), "diciembre");
+  assert.equal(etiquetaFechaRuta("2026-12-01", { year: "numeric" }), "2026");
+  assert.equal(etiquetaFechaRuta("", { month: "long" }), "");
+});
+
+test("movimientos: un crédito sale de la caja, la renovación no la mueve y los abonos entran", () => {
+  const m = mapearMovimientos({
+    gastos: [{ id: 1, tipo_gasto: { tipo_gasto: "Gasolina" }, valor: 40000, fecha: "2026-11-27" }],
+    utilidades: [{ id: 2, valor: 1000000, fecha: "2026-11-27" }],
+    ventas: [{ id: 3, cliente: { nombres: "Ana", apellidos: "Pérez" }, valor_venta: 2000000, fecha_venta: "2026-11-30", es_renovacion: false },
+      { id: 4, cliente: { nombres: "Luis" }, valor_venta: 300000, fecha_venta: "2026-11-30", es_renovacion: true }],
+    abonos: [{ fecha: "2026-11-30", total: 850000, cantidad: 12 }, { fecha: "2026-11-29", total: 40000, cantidad: 1 }],
+  });
+  const porId = Object.fromEntries(m.map((x) => [x.id, x]));
+  assert.deepEqual([porId.g1.monto, porId.u2.monto, porId.v3.monto, porId.v4.monto], [-40000, -1000000, -2000000, 0]);
+  assert.equal(porId.v3.descripcion, "Crédito a Ana Pérez");
+  assert.equal(porId.v3.ventaId, 3);
+  assert.equal(porId.v4.tipo, "renovacion");
+  assert.equal(porId["r2026-11-30"].descripcion, "12 abonos");
+  assert.equal(porId["r2026-11-29"].descripcion, "1 abono");
+  assert.equal(porId["r2026-11-30"].monto, 850000);
+});
+
+test("alertas de cartera", () => {
+  const a = leerAlertasCartera({ version: 1, cartera: { creditos: 26, saldo: 29673000 },
+    vencidos: { creditos: 10, saldo: 8127000, pct: 27.4 }, en_mora: { creditos: 1, saldo: 1800000, pct: 6.1, mas_30: { creditos: 0, saldo: 0 } } });
+  assert.deepEqual(a.vencidos, { creditos: 10, saldo: 8127000, pct: 27.4 });
+  assert.equal(a.enMora.mas30.creditos, 0);
+  assert.throws(() => leerAlertasCartera({}), /incompleta/);
+});

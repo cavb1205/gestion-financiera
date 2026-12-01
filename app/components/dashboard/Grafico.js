@@ -9,6 +9,7 @@ import {
 import { Doughnut } from "react-chartjs-2";
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from "chart.js";
 import { formatMoney } from "../../utils/format";
+import { plataEnCaja, resumenPeriodo } from "./dashboard-model.mjs";
 
 ChartJS.register(ArcElement, Tooltip, Legend);
 
@@ -19,38 +20,10 @@ export default function GraficoDona({ data }) {
   useEffect(() => {
     if (!data || !data.tienda) return;
 
-    // Calcular datos según la pestaña activa
-    let utilidad, gastos, perdidas, ventasNetas, aportes, retiros;
-
-    switch (activeTab) {
-      case "mes":
-        aportes = data.tienda.aportes_mes || 0;
-        gastos = data.tienda.gastos_mes || 0;
-        retiros = data.tienda.utilidades_mes || 0;
-        perdidas = data.tienda.perdidas_mes || 0;
-        utilidad = data.tienda.utilidad_estimada_mes || 0;
-        ventasNetas = data.tienda.ventas_netas_mes || 0;
-        break;
-      case "ano":
-        aportes = data.tienda.aportes_ano || 0;
-        gastos = data.tienda.gastos_ano || 0;
-        utilidad = data.tienda.utilidad_estimada_ano || 0;
-        perdidas = data.tienda.perdidas_ano || 0;
-        retiros = data.tienda.utilidades_ano || 0;
-        ventasNetas = data.tienda.ventas_netas_ano || 0;
-        break;
-      default:
-        // En general, usamos utilidad real (ingresos por ventas finalizadas)
-        utilidad = data.tienda.ingresos_ventas_finalizadas || 0;
-        aportes = data.tienda.inversion || 0;
-        gastos = data.tienda.gastos || 0;
-        retiros = data.tienda.utilidades || 0;
-        perdidas = data.tienda.perdidas || 0;
-        ventasNetas = data.tienda.ventas_netas || 0;
-    }
-
-    // Calcular beneficio neto
-    const beneficioNeto = utilidad - gastos - perdidas;
+    // Mismas reglas que los reportes: interés cobrado (capital primero) y capital perdido.
+    const r = resumenPeriodo(data.tienda, activeTab === "ano" ? "ano" : activeTab === "general" ? "total" : "mes");
+    const { interes: utilidad, gastos, perdidas, retiros, aportes, prestado: ventasNetas } = r;
+    const beneficioNeto = r.resultado;
 
     // Colores profesionales para el gráfico
     const colors = {
@@ -62,17 +35,15 @@ export default function GraficoDona({ data }) {
     };
 
     // Determinar la etiqueta de utilidad según la pestaña
-    const utilidadLabel =
-      activeTab === "general" ? "Interés cobrado" : "Interés estimado";
-    const resultadoLabel =
-      activeTab === "general" ? "Resultado neto real" : "Resultado estimado";
+    const utilidadLabel = r.estimado ? "Interés estimado" : "Interés cobrado";
+    const resultadoLabel = activeTab === "general" ? "Resultado histórico" : "Resultado";
 
     // Datos para el gráfico de dona
     const chartDataConfig = {
       labels: [
         utilidadLabel,
         "Gastos",
-        "Retiros Socios",
+        "Retiros",
         "Pérdidas",
         "Aportes",
       ],
@@ -106,7 +77,8 @@ export default function GraficoDona({ data }) {
       perdidas,
       beneficioNeto,
       ventasNetas,
-      margen: utilidad > 0 ? (beneficioNeto / utilidad) * 100 : 0,
+      aportes,
+      margen: r.margen ?? 0,
       utilidadLabel,
       resultadoLabel,
     });
@@ -167,14 +139,11 @@ export default function GraficoDona({ data }) {
 
   const caja = parseFloat(data.tienda.caja) || 0;
   const dineroPorCobrar = parseFloat(data.tienda.dinero_x_cobrar) || 0;
-  const recursosCortoPlazo = Math.max(0, caja) + Math.max(0, dineroPorCobrar);
-  const porcentajeLiquidez = recursosCortoPlazo > 0
-    ? (Math.max(0, caja) / recursosCortoPlazo) * 100
-    : 0;
+  const porcentajeLiquidez = plataEnCaja(data.tienda) ?? 0;
   const cajaNegativa = caja < 0;
 
   return (
-    <div className="lg:col-span-2 glass rounded-[2.5rem] p-8 transition-all duration-500 hover:shadow-[0_20px_50px_rgba(79,70,229,0.1)] border-indigo-500/10 group">
+    <div className="lg:col-span-2 glass rounded-[2.5rem] p-5 sm:p-8 transition-all duration-500 hover:shadow-[0_20px_50px_rgba(79,70,229,0.1)] border-indigo-500/10 group">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-10">
         <div>
           <h2 className="text-2xl font-black text-slate-800 dark:text-white flex items-center gap-3">
@@ -197,7 +166,7 @@ export default function GraficoDona({ data }) {
                   : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
               }`}
             >
-              {tab === "ano" ? "Año" : tab}
+              {tab === "ano" ? "Año" : tab === "general" ? "Histórico" : "Mes"}
             </button>
           ))}
         </div>
@@ -226,7 +195,7 @@ export default function GraficoDona({ data }) {
                 {formatCurrency(chartData.beneficioNeto)}
               </span>
               <span className="text-[9px] font-black px-2 py-0.5 bg-slate-100 dark:bg-slate-800 rounded-full text-slate-500 mt-1">
-                {chartData.margen.toFixed(1)}% sobre interés
+                {chartData.margen.toFixed(0)}% del interés
               </span>
             </div>
           </div>
@@ -239,7 +208,7 @@ export default function GraficoDona({ data }) {
            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
              <div className="p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/30 border border-slate-100 dark:border-slate-800/50 hover:border-indigo-500/20 transition-colors">
                <div className="flex justify-between items-center mb-1">
-                 <span className="text-[10px] font-bold text-slate-500 uppercase">Interés base</span>
+                 <span className="text-[10px] font-bold text-slate-500 uppercase">Interés</span>
                  <div className="w-1.5 h-1.5 rounded-full bg-emerald-500"></div>
                </div>
                <p className="text-xl font-black text-slate-800 dark:text-white">{formatCurrency(chartData.utilidad)}</p>
@@ -248,11 +217,11 @@ export default function GraficoDona({ data }) {
 
              <div className="p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/30 border border-slate-100 dark:border-slate-800/50">
                <div className="flex justify-between items-center mb-1">
-                 <span className="text-[10px] font-bold text-slate-500 uppercase">Egresos</span>
+                 <span className="text-[10px] font-bold text-slate-500 uppercase">Gastos</span>
                  <div className="w-1.5 h-1.5 rounded-full bg-rose-500"></div>
                </div>
                <p className="text-xl font-black text-slate-800 dark:text-white">{formatCurrency(chartData.gastos)}</p>
-               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-tighter">Costos Operativos</span>
+               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-tighter">{chartData.perdidas > 0 ? `+ ${formatCurrency(chartData.perdidas)} capital perdido` : "De la operación"}</span>
              </div>
 
              <div className="p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/30 border border-slate-100 dark:border-slate-800/50">
@@ -261,7 +230,7 @@ export default function GraficoDona({ data }) {
                  <div className="w-1.5 h-1.5 rounded-full bg-purple-500"></div>
                </div>
                <p className="text-xl font-black text-slate-800 dark:text-white">{formatCurrency(chartData.retiros)}</p>
-               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-tighter">Distribución Socios</span>
+               <span className="text-[9px] font-bold text-slate-400 uppercase tracking-tighter">Utilidad retirada</span>
              </div>
 
              <div className={`p-4 rounded-2xl border transition-all ${
@@ -284,7 +253,7 @@ export default function GraficoDona({ data }) {
            <div className="mt-6 flex items-center justify-between p-4 rounded-2xl bg-indigo-50/50 dark:bg-indigo-950/20 border border-indigo-100 dark:border-indigo-800/50">
               <div className="flex items-center gap-3">
                 <FiDollarSign className="text-indigo-600" />
-                <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest">Inversión / Aportes</span>
+                <span className="text-[10px] font-bold text-indigo-700 dark:text-indigo-400 uppercase tracking-widest">Aportes de capital</span>
               </div>
               <p className="text-lg font-black text-slate-800 dark:text-white">{formatCurrency(chartData.aportes)}</p>
            </div>
@@ -293,7 +262,7 @@ export default function GraficoDona({ data }) {
 
       {/* Liquidity Grid Header */}
       <div className="mt-16 pt-8 border-t border-slate-100 dark:border-slate-800/50">
-        <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mb-8 text-center sm:text-left">Gestión de Liquidez Instantánea</h3>
+        <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.3em] mb-8 text-center sm:text-left">Dónde está la plata</h3>
         
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className={`relative overflow-hidden p-6 rounded-[2rem] border group/card ${cajaNegativa ? "bg-rose-50/50 dark:bg-rose-950/10 border-rose-100 dark:border-rose-800/20" : "bg-emerald-50/50 dark:bg-emerald-950/10 border-emerald-100 dark:border-emerald-800/20"}`}>
@@ -302,9 +271,9 @@ export default function GraficoDona({ data }) {
             </div>
             <div className="relative">
               <span className={`text-[10px] font-black uppercase tracking-widest block mb-2 ${cajaNegativa ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>Caja disponible</span>
-              <p className="text-4xl font-black text-slate-800 dark:text-white mb-2">{formatMoney(caja)}</p>
+              <p className="whitespace-nowrap text-2xl sm:text-3xl xl:text-2xl 2xl:text-3xl font-black text-slate-800 dark:text-white mb-2">{formatMoney(caja)}</p>
               <div className="flex items-center gap-2">
-                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${cajaNegativa ? "bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300" : "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300"}`}>Status: {cajaNegativa ? "Revisar" : "Operativo"}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${cajaNegativa ? "bg-rose-100 dark:bg-rose-900/40 text-rose-700 dark:text-rose-300" : "bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300"}`}>{cajaNegativa ? "Revisar" : "En caja"}</span>
                 <span className="text-[10px] font-bold text-slate-400 italic">{cajaNegativa ? "Saldo negativo" : "Fondos disponibles"}</span>
               </div>
             </div>
@@ -315,11 +284,10 @@ export default function GraficoDona({ data }) {
               <FiCreditCard className="text-8xl text-indigo-600" />
             </div>
             <div className="relative">
-              <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest block mb-2">Cartera x Cobrar</span>
-              <p className="text-4xl font-black text-slate-800 dark:text-white mb-2">{formatMoney(dineroPorCobrar)}</p>
+              <span className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest block mb-2">Por cobrar</span>
+              <p className="whitespace-nowrap text-2xl sm:text-3xl xl:text-2xl 2xl:text-3xl font-black text-slate-800 dark:text-white mb-2">{formatMoney(dineroPorCobrar)}</p>
               <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-900/40 text-[9px] font-black text-indigo-700 dark:text-indigo-300 uppercase">Flujo Pendiente</span>
-                <span className="text-[10px] font-bold text-slate-400 italic">Créditos en curso</span>
+                <span className="text-[10px] font-bold text-slate-400 italic">Saldo de los créditos activos (capital + interés)</span>
               </div>
             </div>
           </div>
@@ -329,8 +297,8 @@ export default function GraficoDona({ data }) {
         <div className="mt-8 p-6 rounded-[2rem] bg-slate-50/50 dark:bg-slate-900/30 border border-slate-100 dark:border-slate-800/50">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Índice de Liquidez Inmediata</span>
-              <p className="text-xs text-slate-400">Proporción de efectivo frente a activos totales de corto plazo</p>
+              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block">Plata en caja</span>
+              <p className="text-xs text-slate-400">De lo que tiene la ruta (caja + por cobrar), cuánto está en caja sin prestar</p>
             </div>
             <div className="text-right">
               <span className="text-2xl font-black text-indigo-600 dark:text-indigo-400">

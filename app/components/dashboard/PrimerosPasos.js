@@ -18,6 +18,10 @@ import { apiFetch } from "../../utils/api";
 import { getClientesTienda } from "../../utils/clientesCache";
 
 const doneKey = (tiendaId) => `cartera_primeros_pasos_done_${tiendaId}`;
+// Se marca cuando la guía se mostró con pasos pendientes: solo entonces vale felicitar al completarla.
+const pendienteKey = (tiendaId) => `cartera_primeros_pasos_pendiente_${tiendaId}`;
+const leer = (clave) => { try { return localStorage.getItem(clave); } catch { return null; } };
+const guardar = (clave, valor) => { try { localStorage.setItem(clave, valor); } catch { /* sin almacenamiento */ } };
 
 /**
  * Checklist de primeros pasos para rutas nuevas.
@@ -35,7 +39,7 @@ export default function PrimerosPasos({ detail, activos = [] }) {
   // Verificar flag local y consultar clientes + cierres (solo si aún no está completado)
   useEffect(() => {
     if (!tiendaId) return;
-    if (localStorage.getItem(doneKey(tiendaId)) === "1") {
+    if (leer(doneKey(tiendaId)) === "1") {
       setDismissed(true);
       return;
     }
@@ -60,7 +64,7 @@ export default function PrimerosPasos({ detail, activos = [] }) {
 
   const t = detail?.tienda || {};
   const ventaOk =
-    (parseFloat(t.ventas_netas) || 0) > 0 || (activos?.length || 0) > 0;
+    (parseFloat(t.cantidad_ventas) || 0) > 0 || (activos?.length || 0) > 0;
   const cobroOk =
     (parseFloat(t.ingresos_ventas_finalizadas) || 0) > 0 ||
     (parseFloat(t.recaudos_dia) || 0) > 0 ||
@@ -114,15 +118,17 @@ export default function PrimerosPasos({ detail, activos = [] }) {
 
   // Al completar todo, persistir para no volver a consultar en próximas sesiones
   useEffect(() => {
-    if (allDone && tiendaId) {
-      localStorage.setItem(doneKey(tiendaId), "1");
-    }
-  }, [allDone, tiendaId]);
+    if (!tiendaId || !extra) return;
+    if (allDone) guardar(doneKey(tiendaId), "1");
+    else guardar(pendienteKey(tiendaId), "1");
+  }, [allDone, extra, tiendaId]);
 
   if (dismissed || !extra) return null;
+  // Una ruta que ya tenía todo hecho (p. ej. con historial) no necesita la guía ni la felicitación.
+  if (allDone && leer(pendienteKey(tiendaId)) !== "1") return null;
 
   const handleDismiss = () => {
-    if (tiendaId) localStorage.setItem(doneKey(tiendaId), "1");
+    if (tiendaId) guardar(doneKey(tiendaId), "1");
     setDismissed(true);
   };
 

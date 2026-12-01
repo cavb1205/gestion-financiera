@@ -210,6 +210,17 @@ Público. Throttle 10/hora por IP. Crea usuario + ruta + trial de 7 días y devu
 | DELETE | `/tiendas/<pk>/delete/` | **root** | Eliminar ruta (sin validaciones) |
 | DELETE | `/tiendas/<pk>/admin/delete/` | **root** | Eliminar ruta solo si está vacía |
 | DELETE | `/tiendas/<pk>/admin/remove/` | autenticado | Quitar la ruta de *mi* lista (`Tienda_Administrador`) |
+| GET | `/tiendas/dashboard/alertas/t/<tienda_id>/` | acceso a la ruta | Alertas de cartera del dashboard (ver abajo) |
+| GET | `/tiendas/dashboard/movimientos/<desde>/<hasta>/t/<tienda_id>/` | acceso a la ruta | Últimos movimientos del dashboard (ver abajo) |
+
+#### Cifras del dashboard (`/tiendas/detail/admin/<pk>/`, backend `Tiendas/dashboard_datos.py`)
+Además de los KPIs históricos (`utilidad_estimada_*`, `ventas_netas_*`, `perdidas_*`, `ingresos_ventas_finalizadas`, que se conservan por compatibilidad), el detalle incluye cifras con las reglas de los reportes: `fecha_operativa`; `interes_cobrado_dia|mes|ano|total` (interés efectivamente cobrado, capital primero, igual que Utilidad v2); `ventas_nuevas_dia|mes|ano` y `renovaciones_dia|mes|ano` (una renovación no saca plata de la caja); `perdidas_capital_mes|ano` (capital no recuperado declarado en el período, por `fecha_declaracion`) y `perdidas_capital_total` (capital pendiente de todos los créditos en pérdida). `recaudos_dia` excluye el recaudo de renovación.
+
+#### `GET /tiendas/dashboard/alertas/t/<tienda_id>/`
+Solo lectura; bloqueado si la ruta fue vencida por corrección administrativa. Respuesta `version: 1`: `hoy`, `cartera {creditos, saldo}`, `vencidos {creditos, saldo, pct}` (pasaron su fecha final, `agente_informe._vencidos`) y `en_mora {creditos, saldo, pct, mas_30 {creditos, saldo}}` (tramos de la app sin domingos, `agente_informe._sin_abonar`, sin repetir los vencidos). Mismas reglas que Evolución de la mora.
+
+#### `GET /tiendas/dashboard/movimientos/<desde>/<hasta>/t/<tienda_id>/`
+`aportes`, `gastos`, `utilidades`, `ventas` (cada una con `es_renovacion`) y `abonos` (`{fecha, total, cantidad}` por día, sin renovaciones ni ajustes).
 
 #### `GET /tiendas/list/`
 Solo si `user.username == 'root'` (comparación literal, no `is_superuser`). Recalcula estados de membresía antes de listar. Query param `?archivadas=1` incluye las archivadas (por defecto se ocultan). Anota `ultima_actividad` = máximo entre el último recaudo y el último cierre de caja.
