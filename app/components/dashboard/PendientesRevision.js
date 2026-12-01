@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { FiArrowRight, FiAlertTriangle, FiRefreshCw } from "react-icons/fi";
+import { FiArrowRight, FiAlertTriangle, FiChevronRight, FiRefreshCw } from "react-icons/fi";
 import { apiFetch, getApiError } from "../../utils/api";
 import { consultaAlertas, validarPendientes } from "../../utils/alertas.mjs";
 
-export default function PendientesRevision({ refreshKey = 0 }) {
+export default function PendientesRevision({ refreshKey = 0, compacto = false }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -45,6 +45,25 @@ export default function PendientesRevision({ refreshKey = 0 }) {
       vigente = false;
     };
   }, [refreshKey, retry]);
+  // Fila para la lista "Atención" del dashboard: solo lo que falta revisar.
+  if (compacto) {
+    if (loading || error || !data) return null;
+    const sinRevisar = Math.max(0, data.resumen.total - data.resumen.revisadas);
+    if (sinRevisar === 0) return null;
+    return (
+      <Link href="/dashboard/alertas" className="flex items-center gap-3 px-1 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300">
+          <FiAlertTriangle aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-slate-800 dark:text-white">{sinRevisar} pendientes de revisión en todas tus rutas</span>
+          <span className="block text-xs text-slate-500">Casos administrativos para revisar; no son pérdidas confirmadas.</span>
+        </span>
+        <FiChevronRight className="shrink-0 text-slate-300" aria-hidden="true" />
+      </Link>
+    );
+  }
+
   return (
     <section
       aria-label="Pendientes administrativos de todas mis rutas"

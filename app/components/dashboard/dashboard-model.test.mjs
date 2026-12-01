@@ -71,3 +71,21 @@ test("alertas de cartera", () => {
   assert.equal(a.enMora.mas30.creditos, 0);
   assert.throws(() => leerAlertasCartera({}), /incompleta/);
 });
+
+test("últimos 30 días con las cifras del reporte de Utilidad", async () => {
+  const { resumenUltimosDias, variacionPct } = await import("./dashboard-model.mjs");
+  const r = resumenUltimosDias({ recaudos: 24142240, interesesCobrados: 4920040, gastos: 3262000, capitalPerdidaDeclarado: 105000,
+    utilidadesRetiradas: 4000000, aportes: 0, capitalNuevos: 21150200, capitalSinClasificar: 0, capitalRenovado: 2380000 });
+  assert.deepEqual([r.cobrado, r.interes, r.resultado, r.prestado, r.renovado], [24142240, 4920040, 1553040, 21150200, 2380000]);
+  assert.equal(resumenUltimosDias(null), null);
+  assert.equal(variacionPct(120, 100), 20);
+  assert.equal(variacionPct(-50, 100), -150);
+  assert.equal(variacionPct(10, 0), null);
+});
+
+test("composición de la cartera", async () => {
+  const { composicionCartera } = await import("./dashboard-model.mjs");
+  const c = composicionCartera({ cartera: { saldo: 1000 }, vencidos: { saldo: 250 }, enMora: { saldo: 100 } });
+  assert.deepEqual(c, { alDia: 65, mora: 10, vencido: 25 });
+  assert.equal(composicionCartera({ cartera: { saldo: 0 }, vencidos: { saldo: 0 }, enMora: { saldo: 0 } }), null);
+});
