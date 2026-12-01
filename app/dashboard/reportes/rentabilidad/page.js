@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { FiAlertCircle, FiArrowDown, FiArrowUp, FiDownload, FiMinus, FiRefreshCw, FiTrendingUp } from "react-icons/fi";
+import { FiAlertCircle, FiArrowDown, FiArrowUp, FiCheckCircle, FiDownload, FiInfo, FiMinus, FiRefreshCw, FiTrendingUp } from "react-icons/fi";
 import { useAuth } from "../../../context/AuthContext";
 import { apiFetch } from "../../../utils/api";
 import { formatDate, formatMoney } from "../../../utils/format";
@@ -9,7 +9,7 @@ import { getAppDateString, shiftAppDate } from "../../../utils/datetime";
 import LoadingSpinner from "@/app/components/LoadingSpinner";
 import { IndicatorHelp } from "../utilidad/_components/ReportMetric";
 import {
-  FILAS, crearCsvRentabilidad, leerRespuestaRentabilidad, retirosSobreUtilidad, variacion,
+  FILAS, crearCsvRentabilidad, leerRespuestaRentabilidad, lineasCuadre, retirosSobreUtilidad, variacion,
 } from "./rentabilidad-model.mjs";
 
 const fechaCorta = (fecha) => formatDate(fecha, { day: "numeric", month: "short" });
@@ -55,6 +55,72 @@ function ListaGastos({ titulo, descripcion, gastos }) {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+const dias = (n) => `${n.toFixed(1).replace(/\.0$/, "")} ${n === 1 ? "día" : "días"}`;
+
+function CuadreCaja({ caja }) {
+  if (caja.sinHistorial) {
+    return (
+      <section className="glass mb-6 rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
+        <h2 className="font-semibold text-slate-900 dark:text-white">Caja de las últimas 4 semanas</h2>
+        <p className="mt-2 text-sm text-slate-500">Esta ruta todavía no tiene movimientos en el registro de caja para este período.</p>
+      </section>
+    );
+  }
+  const o = caja.ociosa;
+  const negativa = caja.final < 0;
+  return (
+    <section aria-label="Caja de las últimas 4 semanas" className="mb-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="glass min-w-0 rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
+        <h2 className="font-semibold text-slate-900 dark:text-white">Caja de las últimas 4 semanas</h2>
+        <p className="mt-1 text-sm text-slate-500">De dónde entró y a dónde salió la plata, según el registro de caja de la ruta.</p>
+        <dl className="mt-4 text-sm">
+          <div className="flex justify-between gap-3 border-b border-slate-100 pb-2 dark:border-slate-800">
+            <dt className="font-medium text-slate-700 dark:text-slate-200">Caja al inicio del {fechaCorta(caja.parcial && caja.historialDesde ? caja.historialDesde : caja.desde)}</dt>
+            <dd className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-slate-900 dark:text-white">{formatMoney(caja.inicial)}</dd>
+          </div>
+          {lineasCuadre(caja).map((l) => (
+            <div key={l.clave} className="flex justify-between gap-3 py-1.5">
+              <dt className="text-slate-600 dark:text-slate-300">{l.signo < 0 ? "−" : "+"} {l.etiqueta}</dt>
+              <dd className={`shrink-0 whitespace-nowrap tabular-nums ${l.valor === 0 ? "text-slate-400" : l.signo < 0 ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400"}`}>
+                {l.signo < 0 && l.valor ? "−" : ""}{formatMoney(l.valor)}
+              </dd>
+            </div>
+          ))}
+          <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 dark:border-slate-700">
+            <dt className="font-semibold text-slate-900 dark:text-white">= Caja al cierre del {fechaCorta(caja.hasta)}</dt>
+            <dd className={`shrink-0 whitespace-nowrap font-bold tabular-nums ${negativa ? "text-rose-600 dark:text-rose-400" : "text-slate-900 dark:text-white"}`}>{formatMoney(caja.final)}</dd>
+          </div>
+        </dl>
+        <p className={`mt-3 flex items-start gap-2 text-sm ${caja.cuadra ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"}`}>
+          {caja.cuadra ? <FiCheckCircle className="mt-0.5 shrink-0" aria-hidden="true" /> : <FiAlertCircle className="mt-0.5 shrink-0" aria-hidden="true" />}
+          {caja.cuadra ? "Cuadra: el inicio más las entradas y menos las salidas da exactamente la caja final."
+            : `No cuadra: hay una diferencia de ${formatMoney(caja.diferencia)} en el registro de caja. Revisa el historial en Cierre de Caja.`}
+        </p>
+        {caja.correcciones.movimientos > 0 && (
+          <p className="mt-2 text-sm text-slate-500">
+            Incluye {caja.correcciones.movimientos} {caja.correcciones.movimientos === 1 ? "corrección o reversa" : "correcciones o reversas"} de
+            registros, con un efecto neto de {formatMoney(caja.correcciones.neto)} en la caja.
+          </p>
+        )}
+        {caja.parcial && caja.historialDesde && (
+          <p className="mt-2 flex items-start gap-2 text-sm text-amber-700 dark:text-amber-400">
+            <FiInfo className="mt-0.5 shrink-0" aria-hidden="true" />El registro de caja de esta ruta empieza el {formatDate(caja.historialDesde)}: el cuadre cubre desde esa fecha.
+          </p>
+        )}
+        <p className="mt-3 text-xs text-slate-500">
+          Cuenta el día en que la plata entró o salió de la caja. Puede diferir un poco del «Flujo de caja» de la tabla, que usa la fecha de cada registro.
+        </p>
+      </div>
+      <Tarjeta titulo="Caja ociosa" valor={negativa ? "Caja en negativo" : o.diasAlFinal === null ? "—" : `${dias(o.diasAlFinal)} de cobro`}
+        color={negativa ? "text-rose-600 dark:text-rose-400" : undefined}
+        descripcion={o.cobroDiario === null
+          ? "Sin cobros en el período para comparar."
+          : `Es lo que hay en caja al cierre frente a un cobro promedio de ${formatMoney(o.cobroDiario)} por día de cobro.${o.diasPromedio !== null && o.cajaPromedio !== null ? ` En promedio, la caja cerró cada día con ${formatMoney(o.cajaPromedio)} (${dias(o.diasPromedio)} de cobro).` : ""}`}
+        ayuda={`Días de cobro = caja ÷ cobro promedio por día de cobro (${o.diasDeCobro} días en el período, sin domingos). La plata que queda en caja no está prestada y no genera interés; algo de caja sirve para prestar y cubrir gastos.`} />
     </section>
   );
 }
@@ -262,9 +328,11 @@ function ReporteRentabilidad({ tienda }) {
                 </table>
               </div>
               <p className="border-t border-slate-200 px-5 py-3 text-xs text-slate-500 dark:border-slate-800">
-                Flujo de caja = cobrado − prestado − gastos − retiros + aportes. Las renovaciones no mueven caja.
+                Flujo de caja = cobrado − prestado − gastos − retiros + aportes, por la fecha de cada registro. Las renovaciones no mueven caja.
               </p>
             </section>
+
+            {reporte.caja && <CuadreCaja caja={reporte.caja} />}
 
             <section aria-label="Riesgo del capital" className="mb-6 grid gap-4 sm:grid-cols-2">
               <Tarjeta titulo="Capital en riesgo" valor={formatMoney(reporte.riesgo.capitalEnRiesgo)}
