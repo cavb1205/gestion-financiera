@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  crearCsvRentabilidad, leerRespuestaRentabilidad, retirosSobreUtilidad, variacion,
+} from "./rentabilidad-model.mjs";
+
+const periodo = (x = {}) => ({
+  cobrado: 5000000, interes_cobrado: 1200000, capital_recuperado: 3800000, gastos_operacion: 300000,
+  gastos_extraordinarios: 0, ajustes_caja_como_gasto: 0, perdidas_declaradas: 100000, utilidad_operativa: 900000,
+  utilidad_neta: 800000, retiros: 400000, aportes: 0, prestado_nuevo: 2000000, creditos_nuevos: 6, renovaciones: 3,
+  flujo_caja: 2300000, margen_pct: 75.0, retiros_pct_de_la_utilidad: 44.4, ...x,
+});
+const serie = (n) => Array.from({ length: n }, (_, k) => ({
+  hasta: `2026-11-${String(30 - 7 * k).padStart(2, "0")}`, interes_cobrado: 300000 + k, gastos_operacion: 75000,
+  gastos_extraordinarios: 0, utilidad_operativa: 225000 + k,
+}));
+const respuesta = (x = {}) => ({
+  version: 1,
+  contexto: { tiendaId: 4, hasta: "2026-11-30", hoy: "2026-12-01", desde: "2026-10-06", semanas: 8 },
+  ultimas_4_semanas: periodo(), cuatro_semanas_anteriores: periodo({ interes_cobrado: 1000000, utilidad_operativa: 700000 }),
+  serie: serie(4),
+  capital: { en_cartera: 9000000, caja: 1000000, invertido: 10000000, en_cartera_hace_4_semanas: 8000000, cambio_cartera_pct: 12.5 },
+  rentabilidad: { mensual_pct: 9.0, neta_mensual_pct: 8.0 },
+  riesgo: { capital_en_riesgo: 1500000, capital_en_posible_perdida: 600000, creditos_en_posible_perdida: 4 },
+  gastos_extraordinarios: [{ fecha: "2026-11-20", tipo: "Gastos Varios", valor: 3000000, comentario: "=carro", registrado_por: "Ana" }],
+  ajustes_caja_como_gasto: [], gastos_operacion_por_tipo: [{ tipo: "Gasolina", valor: 200000 }],
+  ...x,
+});
+
+test("normaliza la respuesta y ordena la serie de la semana más antigua a la más reciente", () => {
+  const r = leerRespuestaRentabilidad(respuesta(), "2026-11-30", 4);
+  assert.equal(r.actual.utilidad_operativa, 900000);
+  assert.equal(r.anterior.interes_cobrado, 1000000);
+  assert.deepEqual(r.serie.map((s) => s.hasta), ["2026-11-09", "2026-11-16", "2026-11-23", "2026-11-30"]);
+  assert.equal(r.rentabilidad.mensual, 9);
+  assert.equal(r.capital.cambioPct, 12.5);
+  assert.equal(r.riesgo.creditosEnPosiblePerdida, 4);
+  assert.equal(r.extraordinarios[0].valor, 3000000);
+});
+
+test("rentabilidad o cambio de cartera ausentes quedan en null, no en cero", () => {
+  const r = leerRespuestaRentabilidad(respuesta({
+    rentabilidad: { mensual_pct: null, neta_mensual_pct: null },
+    capital: { en_cartera: 0, caja: 0, invertido: 0, en_cartera_hace_4_semanas: 0, cambio_cartera_pct: null },
+  }), "2026-11-30", 4);
+  assert.equal(r.rentabilidad.mensual, null);
+  assert.equal(r.capital.cambioPct, null);
+});
+
+test("rechaza respuestas de otra ruta, otra fecha o incompletas", () => {
+  assert.throws(() => leerRespuestaRentabilidad(respuesta(), "2026-11-30", 5), /incompleta/);
+  assert.throws(() => leerRespuestaRentabilidad(respuesta(), "2026-11-29", 4), /incompleta/);
+  assert.throws(() => leerRespuestaRentabilidad({ ...respuesta(), capital: null }, "2026-11-30", 4), /incompleta/);
+});
+
+test("variación y retiros por encima de la utilidad", () => {
+  assert.equal(variacion(900, 700).toFixed(1), "28.6");
+  assert.equal(variacion(5, 0), null);
+  assert.equal(variacion(-100, 100), -200);
+  assert.equal(retirosSobreUtilidad({ retiros: 400, utilidad_operativa: 900 }), null);
+  assert.equal(retirosSobreUtilidad({ retiros: 1000, utilidad_operativa: 900 }), 100);
+  assert.equal(retirosSobreUtilidad({ retiros: 300, utilidad_operativa: -50 }), 300);
+});
+
+test("CSV con la comparación, la serie y sin fórmulas", () => {
+  const csv = crearCsvRentabilidad(leerRespuestaRentabilidad(respuesta(), "2026-11-30", 4), "Ruta X");
+  assert.match(csv, /"Utilidad operativa","700000","900000","28.6"/);
+  assert.match(csv, /"2026-11-30","300000","75000","0","225000"/);
+  assert.match(csv, /"'=carro"/);
+});
