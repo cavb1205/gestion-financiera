@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   FiBarChart2,
   FiCheckCircle,
@@ -11,11 +10,13 @@ import {
   FiUsers,
 } from "react-icons/fi";
 import { formatMoney } from "../../utils/format";
+import { resumenPeriodo } from "./dashboard-model.mjs";
 
 export default function ResumenGeneral({ tienda }) {
-  const [showTooltip, setShowTooltip] = useState(null);
-  // Este indicador representa intereses cobrados, no el valor total de las ventas.
-  const ingresosVentas = tienda.tienda.ingresos_ventas_finalizadas || 0;
+  // Toda la historia: interés efectivamente cobrado (capital primero) y capital perdido.
+  const historico = resumenPeriodo(tienda.tienda, "total");
+  const ingresosVentas = historico.interes;
+  const perdidas = historico.perdidas;
 
   // Función para calcular porcentajes con manejo de ceros
   const calcularPorcentaje = (valor) => {
@@ -23,7 +24,7 @@ export default function ResumenGeneral({ tienda }) {
     return (valor / ingresosVentas) * 100;
   };
 
-  const porcentajePerdidas = calcularPorcentaje(tienda.tienda.perdidas);
+  const porcentajePerdidas = calcularPorcentaje(perdidas);
   const porcentajeRetiros = calcularPorcentaje(tienda.tienda.utilidades);
   const porcentajeGastos = calcularPorcentaje(tienda.tienda.gastos);
   const porcentajeAportes = calcularPorcentaje(tienda.tienda.inversion);
@@ -41,7 +42,7 @@ export default function ResumenGeneral({ tienda }) {
       : 0;
   // Resultado histórico con intereses efectivamente cobrados.
   const utilidadNeta =
-    ingresosVentas - tienda.tienda.gastos - tienda.tienda.perdidas;
+    ingresosVentas - tienda.tienda.gastos - perdidas;
   const balanceNeto = utilidadNeta - tienda.tienda.utilidades;
   const margenNeto =
     ingresosVentas > 0 ? (utilidadNeta / ingresosVentas) * 100 : 0;
@@ -49,7 +50,7 @@ export default function ResumenGeneral({ tienda }) {
     ingresosVentas > 0 ? (balanceNeto / ingresosVentas) * 100 : 0;
 
   return (
-    <div className="glass rounded-[2.5rem] p-8 transition-all duration-300 hover:shadow-2xl hover:shadow-indigo-500/10 border-indigo-500/10 group mb-8">
+    <div className="glass rounded-[2.5rem] p-5 sm:p-8 transition-all duration-300 hover:shadow-2xl hover:shadow-indigo-500/10 border-indigo-500/10 group mb-8">
       <div className="flex items-center justify-between mb-10">
         <div>
           <h2 className="text-2xl font-black text-slate-800 dark:text-white flex items-center gap-3">
@@ -61,7 +62,7 @@ export default function ResumenGeneral({ tienda }) {
           <p className="text-xs font-bold text-slate-400 uppercase tracking-[0.2em] mt-1 ml-1">Vista Histórica General</p>
         </div>
         <div className="bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 px-4 py-2 rounded-2xl text-[10px] font-black uppercase tracking-widest border border-indigo-100 dark:border-indigo-800/50">
-          Total Store
+          Toda la historia
         </div>
       </div>
 
@@ -77,13 +78,13 @@ export default function ResumenGeneral({ tienda }) {
             </span>
           </div>
           <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Intereses cobrados</h3>
-          <p className="text-3xl font-black text-slate-800 dark:text-white mb-4">
+          <p className="whitespace-nowrap text-2xl xl:text-3xl font-black text-slate-800 dark:text-white mb-4">
             {formatMoney(ingresosVentas)}
           </p>
           <div className="h-1.5 w-full bg-emerald-100 dark:bg-emerald-900/30 rounded-full overflow-hidden">
             <div className="h-full bg-emerald-500 w-full"></div>
           </div>
-          <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold mt-2 uppercase">Base histórica de comparación</p>
+          <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold mt-2 uppercase">{historico.estimado ? "Estimado de créditos pagados" : "Lo que se cobró por encima del capital"}</p>
         </div>
 
         {/* Pérdidas */}
@@ -93,12 +94,12 @@ export default function ResumenGeneral({ tienda }) {
               <FiTrendingDown className="text-rose-500 text-2xl" />
             </div>
             <span className="text-[10px] font-black text-rose-600 dark:text-rose-400 uppercase bg-rose-100/50 dark:bg-rose-900/40 px-3 py-1 rounded-full">
-               Capital perdido
+               Pérdidas
             </span>
           </div>
-          <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Pérdidas Totales</h3>
-          <p className="text-3xl font-black text-slate-800 dark:text-white mb-4">
-            {formatMoney(tienda.tienda.perdidas)}
+          <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Capital perdido</h3>
+          <p className="whitespace-nowrap text-2xl xl:text-3xl font-black text-slate-800 dark:text-white mb-4">
+            {formatMoney(perdidas)}
           </p>
           <div className="h-1.5 w-full bg-rose-100 dark:bg-rose-900/30 rounded-full overflow-hidden">
             <div className="h-full bg-rose-500 transition-all duration-1000" style={{ width: `${Math.min(100, porcentajePerdidas)}%` }}></div>
@@ -113,11 +114,11 @@ export default function ResumenGeneral({ tienda }) {
               <FiUsers className="text-purple-500 text-2xl" />
             </div>
             <span className="text-[10px] font-black text-purple-600 dark:text-purple-400 uppercase bg-purple-100/50 dark:bg-purple-900/40 px-3 py-1 rounded-full">
-              Payout
+              Retiros
             </span>
           </div>
-          <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Retiros Socios</h3>
-          <p className="text-3xl font-black text-slate-800 dark:text-white mb-4">
+          <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Utilidad retirada</h3>
+          <p className="whitespace-nowrap text-2xl xl:text-3xl font-black text-slate-800 dark:text-white mb-4">
             {formatMoney(tienda.tienda.utilidades)}
           </p>
           <div className="h-1.5 w-full bg-purple-100 dark:bg-purple-900/30 rounded-full overflow-hidden">
@@ -133,17 +134,17 @@ export default function ResumenGeneral({ tienda }) {
               <FiCreditCard className="text-orange-500 text-2xl" />
             </div>
             <span className="text-[10px] font-black text-orange-600 dark:text-orange-400 uppercase bg-orange-100/50 dark:bg-orange-900/40 px-3 py-1 rounded-full">
-              OpEx
+              Gastos
             </span>
           </div>
-          <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Gastos Operativos</h3>
-          <p className="text-3xl font-black text-slate-800 dark:text-white mb-4">
+          <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Gastos de la ruta</h3>
+          <p className="whitespace-nowrap text-2xl xl:text-3xl font-black text-slate-800 dark:text-white mb-4">
             {formatMoney(tienda.tienda.gastos)}
           </p>
           <div className="h-1.5 w-full bg-orange-100 dark:bg-orange-900/30 rounded-full overflow-hidden">
             <div className="h-full bg-orange-500 transition-all duration-1000" style={{ width: `${Math.min(100, porcentajeGastos)}%` }}></div>
           </div>
-          <p className="text-[10px] text-orange-600 dark:text-orange-400 font-bold mt-2 uppercase">{porcentajeGastos.toFixed(1)}% Costo Operativo</p>
+          <p className="text-[10px] text-orange-600 dark:text-orange-400 font-bold mt-2 uppercase">{porcentajeGastos.toFixed(1)}% de los intereses cobrados</p>
         </div>
 
         {/* Aportes */}
@@ -153,17 +154,17 @@ export default function ResumenGeneral({ tienda }) {
               <FiDollarSign className="text-amber-500 text-2xl" />
             </div>
             <span className="text-[10px] font-black text-amber-600 dark:text-amber-400 uppercase bg-amber-100/50 dark:bg-amber-900/40 px-3 py-1 rounded-full">
-              Capital
+              Aportes
             </span>
           </div>
-          <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Aportes / Inversión</h3>
-          <p className="text-3xl font-black text-slate-800 dark:text-white mb-4">
+          <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Aportes de capital</h3>
+          <p className="whitespace-nowrap text-2xl xl:text-3xl font-black text-slate-800 dark:text-white mb-4">
             {formatMoney(tienda.tienda.inversion)}
           </p>
           <div className="h-1.5 w-full bg-amber-100 dark:bg-amber-900/30 rounded-full overflow-hidden">
             <div className="h-full bg-amber-500 transition-all duration-1000" style={{ width: `${Math.min(100, porcentajeAportes)}%` }}></div>
           </div>
-          <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold mt-2 uppercase">Inyección de Capital</p>
+          <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold mt-2 uppercase">Plata puesta en la ruta</p>
         </div>
 
         {/* Dinero por cobrar */}
@@ -177,13 +178,13 @@ export default function ResumenGeneral({ tienda }) {
             </span>
           </div>
           <h3 className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Por Cobrar Total</h3>
-          <p className="text-3xl font-black text-slate-800 dark:text-white mb-4">
+          <p className="whitespace-nowrap text-2xl xl:text-3xl font-black text-slate-800 dark:text-white mb-4">
             {formatMoney(tienda.tienda.dinero_x_cobrar)}
           </p>
           <div className="h-1.5 w-full bg-blue-100 dark:bg-blue-900/30 rounded-full overflow-hidden">
             <div className="h-full bg-blue-500 transition-all duration-1000" style={{ width: `${Math.min(100, porcentajePorCobrar)}%` }}></div>
           </div>
-          <p className="text-[10px] text-blue-600 dark:text-blue-400 font-bold mt-2 uppercase">Cartera Activa</p>
+          <p className="text-[10px] text-blue-600 dark:text-blue-400 font-bold mt-2 uppercase">Saldo de créditos activos</p>
         </div>
       </div>
 
@@ -194,7 +195,7 @@ export default function ResumenGeneral({ tienda }) {
               <FiBarChart2 className="text-indigo-600 dark:text-indigo-400 text-2xl" />
             </div>
             <div>
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Resultado neto real</p>
+              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Resultado</p>
               <p className={`text-2xl font-black ${utilidadNeta >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600"}`}>
                 {formatMoney(utilidadNeta)}
               </p>
@@ -235,7 +236,7 @@ export default function ResumenGeneral({ tienda }) {
               ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/30 dark:border-emerald-800"
               : "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/30 dark:border-rose-800"
           }`}>
-            Status del Negocio: {balanceNeto >= 0 ? "Operativo Rentable" : "En Déficit"}
+            {balanceNeto >= 0 ? "El interés cobrado cubre gastos, pérdidas y retiros" : "Los retiros superan el resultado acumulado"}
           </div>
         </div>
       </div>

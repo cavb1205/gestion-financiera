@@ -6,35 +6,18 @@ import {
   FiDollarSign,
   FiTrendingDown,
   FiTrendingUp,
-  FiInfo,
   FiCreditCard,
   FiUsers,
   FiActivity,
 } from "react-icons/fi";
-import { useState } from "react";
 import { formatMoney } from "../../utils/format";
+import { etiquetaFechaRuta, resumenPeriodo } from "./dashboard-model.mjs";
 
 export default function ResumenDia({ tienda, loading = false }) {
-  const [showTooltip, setShowTooltip] = useState(null);
-
-  // Es una estimación: las ventas del día pueden seguir pendientes de cobro.
-  const utilidadDia = tienda
-    ? tienda.tienda.utilidad_estimada_dia - tienda.tienda.gastos_dia
-    : 0;
-
-  // Ganancias retiradas por socios (utilidades registradas)
-  const gananciasRetiradas = tienda ? tienda.tienda.utilidades_dia : 0;
-
-  // Calcular margen de utilidad
-  const margenUtilidad =
-    tienda && tienda.tienda.ventas_netas_dia > 0
-      ? (utilidadDia / tienda.tienda.ventas_netas_dia) * 100
-      : 0;
-
-  // Diferencia entre ganancias retiradas y utilidad del día
-  const diferencia = utilidadDia - gananciasRetiradas;
-  const porcentajeDiferencia =
-    utilidadDia !== 0 ? (diferencia / utilidadDia) * 100 : 0;
+  // Interés efectivamente cobrado hoy (capital primero) menos los gastos del día.
+  const dia = resumenPeriodo(tienda?.tienda, "dia");
+  const utilidadDia = dia.interes - dia.gastos;
+  const gananciasRetiradas = dia.retiros;
 
   if (loading) {
     return (
@@ -70,7 +53,7 @@ export default function ResumenDia({ tienda, loading = false }) {
           <p className="text-xs font-bold text-slate-400 uppercase tracking-widest mt-0.5">Control de Caja</p>
         </div>
         <div className="bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-tighter">
-          {new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "short" }).format(new Date())}
+          {etiquetaFechaRuta(tienda.tienda.fecha_operativa, { day: "2-digit", month: "short" })}
         </div>
       </div>
 
@@ -80,8 +63,7 @@ export default function ResumenDia({ tienda, loading = false }) {
           <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/10 blur-3xl rounded-full -mr-16 -mt-16 group-hover/item:scale-150 transition-transform duration-700"></div>
           <div className="relative flex justify-between items-start mb-2">
             <h3 className="text-[10px] font-black text-emerald-700 dark:text-emerald-400 uppercase tracking-[0.2em] flex items-center gap-2">
-              Recaudos en Caja
-              <FiInfo className="text-[10px] opacity-50 cursor-help" />
+              Cobrado hoy
             </h3>
             <div className="p-2 bg-emerald-500/20 rounded-xl">
               <FiDollarSign className="text-emerald-600 dark:text-emerald-400 text-lg" />
@@ -102,11 +84,12 @@ export default function ResumenDia({ tienda, loading = false }) {
               <div className="p-2 bg-blue-500/10 rounded-xl">
                 <FiTrendingUp className="text-blue-600 dark:text-blue-400 text-xs" />
               </div>
-              <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Ventas</span>
+              <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Prestado</span>
             </div>
-            <p className="text-xl font-black text-slate-800 dark:text-slate-100">
-              {formatMoney(tienda.tienda.ventas_netas_dia ?? 0)}
+            <p className="whitespace-nowrap text-xl font-black text-slate-800 dark:text-slate-100">
+              {formatMoney(dia.prestado)}
             </p>
+            {dia.renovado > 0 && <p className="mt-1 text-[10px] text-slate-400">+ {formatMoney(dia.renovado)} renovado</p>}
           </div>
 
           <div className="p-5 rounded-[1.75rem] bg-white/40 dark:bg-slate-900/40 border border-white/60 dark:border-slate-800/50 backdrop-blur-md">
@@ -126,18 +109,11 @@ export default function ResumenDia({ tienda, loading = false }) {
         <div className="pt-8 border-t border-slate-200/50 dark:border-slate-800/50">
           <div className="flex items-center justify-between">
             <div>
-              <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1">Resultado estimado</h3>
-              <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-2">Interés estimado − gastos del día</p>
-              <div className="flex items-baseline gap-2">
-                <p className={`text-3xl font-black ${utilidadDia >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600"}`}>
-                  {formatMoney(utilidadDia)}
-                </p>
-                {margenUtilidad !== 0 && (
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${margenUtilidad >= 0 ? "bg-emerald-500/10 text-emerald-600" : "bg-rose-500/10 text-rose-600"}`}>
-                    {margenUtilidad >= 0 ? '+' : ''}{margenUtilidad.toFixed(1)}% sobre capital
-                  </span>
-                )}
-              </div>
+              <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-1">Resultado del día</h3>
+              <p className="text-[9px] font-bold text-slate-400 uppercase tracking-wider mb-2">{dia.estimado ? "Interés estimado" : "Interés cobrado"} {formatMoney(dia.interes)} − gastos</p>
+              <p className={`whitespace-nowrap text-3xl font-black ${utilidadDia >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600"}`}>
+                {formatMoney(utilidadDia)}
+              </p>
             </div>
             <div className={`p-4 rounded-[1.5rem] ${utilidadDia >= 0 ? "bg-emerald-500" : "bg-rose-500"} shadow-xl ${utilidadDia >= 0 ? "shadow-emerald-500/30" : "shadow-rose-500/30"} scale-110`}>
               <FiActivity className="text-white text-xl" />
