@@ -286,7 +286,12 @@ export default function AlertasPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [historial, setHistorial] = useState(false);
-  const [ruta, setRuta] = useState("todas");
+  // ?ruta=<id> (enlace desde el dashboard de una ruta) abre la lista ya filtrada.
+  const [ruta, setRuta] = useState(() => {
+    if (typeof window === "undefined") return "todas";
+    const valor = new URLSearchParams(window.location.search).get("ruta");
+    return valor && /^\d+$/.test(valor) ? valor : "todas";
+  });
   const [prioridad, setPrioridad] = useState("");
   const [tipo, setTipo] = useState("");
   const [estado, setEstado] = useState("");

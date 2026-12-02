@@ -182,3 +182,22 @@ export function detalleGrupo(clave, g, formatoDinero = (v) => String(v)) {
   if (clave === "por_terminar") return `${deben} · buen momento para ofrecer renovación`;
   return deben;
 }
+
+// Tipos que la lista "Atención" del dashboard ya muestra como créditos atrasados: no se repiten.
+const YA_EN_ATENCION = new Set(["RIESGO_CARTERA", "SIN_PRIMER_ABONO"]);
+const NOMBRES_TIPO = {
+  VENTA_CON_ALERTAS: ["crédito otorgado con señales para revisar", "créditos otorgados con señales para revisar"],
+  INCONSISTENCIA: ["dato inconsistente (por ejemplo, saldo negativo)", "datos inconsistentes (por ejemplo, saldo negativo)"],
+  CIERRE_AUSENTE: ["aviso de cierres de caja pendientes", "avisos de cierres de caja pendientes"],
+};
+
+/** Revisiones administrativas pendientes de una ruta, sin lo que ya muestra "Atención". */
+export function revisionesDeRuta(resumen) {
+  if (!resumen?.por_tipo) return null;
+  const tipos = Object.entries(resumen.por_tipo).filter(([tipo, n]) => !YA_EN_ATENCION.has(tipo) && n > 0)
+    .sort((a, b) => b[1] - a[1]);
+  return {
+    total: tipos.reduce((s, [, n]) => s + n, 0),
+    detalle: tipos.map(([tipo, n]) => `${n} ${(NOMBRES_TIPO[tipo] || ["caso", "casos"])[n === 1 ? 0 : 1]}`).join(" · "),
+  };
+}

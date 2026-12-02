@@ -447,7 +447,7 @@ export default function DashboardPage() {
         <div className="lg:col-span-8 space-y-6">
           {/* ── Atención ───────────────────────────────────────────── */}
           <AtencionLista grupos={grupos} cajaNegativa={cajaNegativa} alertasError={alertasError}>
-            {puedeVerAlertas(user) && <PendientesRevision refreshKey={movimientosRefreshKey} compacto />}
+            {puedeVerAlertas(user) && <PendientesRevision refreshKey={movimientosRefreshKey} compacto tiendaId={t.id} />}
           </AtencionLista>
 
           <UltimosDias tiendaId={t.id} zonaHoraria={t.zona_horaria || zonaRuta} refreshKey={movimientosRefreshKey} />
