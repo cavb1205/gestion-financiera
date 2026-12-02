@@ -2,11 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  FiDollarSign,
   FiRefreshCw,
   FiAlertTriangle,
   FiCheckCircle,
-  FiClock,
   FiShield,
   FiAlertCircle,
   FiChevronRight,
@@ -29,7 +27,8 @@ import { puedeVerAlertas } from "../utils/alertas.mjs";
 import { SkeletonCard } from "../components/Skeleton";
 import { formatMoney, parseLocalDate } from "../utils/format";
 import { formatAppDate, formatAppTime, getAppDateString } from "../utils/datetime";
-import { leerAlertasCartera } from "../components/dashboard/dashboard-model.mjs";
+import { leerAlertasCartera, leerGruposAtencion } from "../components/dashboard/dashboard-model.mjs";
+import AtencionLista from "../components/dashboard/AtencionLista";
 
 // Todas las fechas del dashboard usan la zona horaria de la ruta (no la del equipo ni la de Chile).
 const hoyDeRuta = (zona) => parseLocalDate(getAppDateString(0, new Date(), zona));
@@ -76,9 +75,10 @@ export default function DashboardPage() {
   const [alertasError, setAlertasError] = useState("");
   const [lastUpdated, setLastUpdated] = useState(null);
   // Vencidos y en mora vienen del backend con las reglas de Evolución de la mora y no se cruzan.
-  const [alertas, setAlertas] = useState({ vencidos: 0, montoVencidos: 0, enMora: 0, montoMora: 0, mas30: 0, fallasHoy: 0, proximosVencer: 0, montoProximosVencer: 0 });
+  const [alertas, setAlertas] = useState({ fallasHoy: 0 });
   const [ventasActivas, setVentasActivas] = useState([]);
-  const [cartera, setCartera] = useState(null);          // alertas de cartera (vencidos / en mora)
+  const [cartera, setCartera] = useState(null);          // saldo de la cartera (alertas del backend)
+  const [grupos, setGrupos] = useState(null);            // grupos de Atención con sus créditos
   const [cobranzaHoy, setCobranzaHoy] = useState(null);  // esperado vs cobrado hoy (reporte de Cobranza)
   const tiendaId = selectedStore?.tienda?.id;
   const zonaRuta = selectedStore?.tienda?.zona_horaria;
@@ -142,8 +142,8 @@ export default function DashboardPage() {
       const activos = Array.isArray(activosData) ? activosData : [];
       setVentasActivas(activos);
       const recaudosHoy = Array.isArray(recaudosData) ? recaudosData : [];
-      const cartera = leerAlertasCartera(carteraData);
-      setCartera(cartera);
+      setCartera(leerAlertasCartera(carteraData));
+      setGrupos(leerGruposAtencion(carteraData));
       // Lo que tocaba cobrar hoy (opcional: si falla, la tarjeta solo muestra lo cobrado).
       apiFetch(`/tiendas/reportes/cobranza/${fechaHoy}/${fechaHoy}/t/${id}/`)
         .then((r) => (r.ok ? r.json() : null))
@@ -153,26 +153,7 @@ export default function DashboardPage() {
         })
         .catch(() => {});
       const fallasHoy = recaudosHoy.filter(r => r.visita_blanco && !r.es_renovacion).length;
-      const proximosVencer = activos.filter(c => {
-        if (c.estado_venta !== "Vigente" && c.estado_venta !== "Atrasado") return false;
-        const cuotas = parseFloat(c.cuotas);
-        const pagos = parseFloat(c.pagos_realizados);
-        const atraso = parseFloat(c.dias_atrasados);
-        if (isNaN(cuotas) || isNaN(pagos) || isNaN(atraso)) return false;
-        const visitasRestantes = Math.round(cuotas - pagos - atraso);
-        return visitasRestantes >= 0 && visitasRestantes <= 3;
-      });
-      const montoProximosVencer = proximosVencer.reduce((acc, c) => acc + Math.round(parseFloat(c.saldo_actual) || 0), 0);
-      setAlertas({
-        vencidos: cartera.vencidos.creditos,
-        montoVencidos: cartera.vencidos.saldo,
-        enMora: cartera.enMora.creditos,
-        montoMora: cartera.enMora.saldo,
-        mas30: cartera.enMora.mas30.creditos,
-        fallasHoy,
-        proximosVencer: proximosVencer.length,
-        montoProximosVencer,
-      });
+      setAlertas({ fallasHoy });
       setAlertasError("");
       setLastUpdated(new Date());
       return true;
@@ -232,7 +213,7 @@ export default function DashboardPage() {
   );
   const cajaNegativa = Number(t.caja ?? 0) < 0;
   const cajaPositiva = !cajaNegativa;
-  const requiereAtencion = cajaNegativa || alertas.vencidos > 0 || alertas.enMora > 0 || alertas.fallasHoy > 0 || alertas.proximosVencer > 0;
+  const requiereAtencion = cajaNegativa || (grupos?.conSeguimiento || 0) > 0 || alertas.fallasHoy > 0 || (grupos?.diasSinRegistros || 0) >= 2;
   const estadoOperativo = dashboardError || alertasError
     ? "Datos desactualizados"
     : requiereAtencion
@@ -319,28 +300,6 @@ export default function DashboardPage() {
   const prestadoHoy = Number(t.ventas_nuevas_dia ?? t.ventas_netas_dia) || 0;
   const renovadoHoy = Number(t.renovaciones_dia) || 0;
   const esperadoHoy = cobranzaHoy?.esperado || 0;
-  const avisosCartera = [
-    alertas.vencidos > 0 && {
-      clave: "vencidos", href: "/dashboard/reportes/cartera", icono: FiAlertTriangle, tono: "bg-rose-100 text-rose-600 dark:bg-rose-900/30 dark:text-rose-300",
-      titulo: `${alertas.vencidos} crédito${alertas.vencidos !== 1 ? "s" : ""} vencido${alertas.vencidos !== 1 ? "s" : ""}`,
-      detalle: `${formatMoney(alertas.montoVencidos)} · pasaron su fecha final y siguen debiendo`,
-    },
-    alertas.enMora > 0 && {
-      clave: "mora", href: "/dashboard/reportes/mora", icono: FiAlertTriangle, tono: "bg-orange-100 text-orange-600 dark:bg-orange-900/30 dark:text-orange-300",
-      titulo: `${alertas.enMora} crédito${alertas.enMora !== 1 ? "s" : ""} en mora`,
-      detalle: `${formatMoney(alertas.montoMora)}${alertas.mas30 > 0 ? ` · ${alertas.mas30} con más de 30 días sin abonar` : " · sin abonar a tiempo"}`,
-    },
-    alertas.proximosVencer > 0 && {
-      clave: "por-vencer", href: "/dashboard/ventas", icono: FiClock, tono: "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-300",
-      titulo: `${alertas.proximosVencer} crédito${alertas.proximosVencer !== 1 ? "s" : ""} a 3 cuotas o menos de terminar`,
-      detalle: `${formatMoney(alertas.montoProximosVencer)} por cobrar · buen momento para ofrecer renovación`,
-    },
-    cajaNegativa && {
-      clave: "caja", href: "/dashboard/cierre-caja", icono: FiDollarSign, tono: "bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-300",
-      titulo: "Caja en negativo",
-      detalle: "Revisa si falta registrar un aporte o algún movimiento",
-    },
-  ].filter(Boolean);
 
   return (
     <div className="pb-16 space-y-6">
@@ -487,36 +446,14 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-8 space-y-6">
           {/* ── Atención ───────────────────────────────────────────── */}
-          <section aria-labelledby="titulo-atencion" className="glass rounded-[2rem] px-5 py-4 sm:px-6">
-            <h2 id="titulo-atencion" className="mb-1 text-lg font-black text-slate-800 dark:text-white">Atención</h2>
-            <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {avisosCartera.length === 0 && (
-                <p className="flex items-center gap-3 px-1 py-3 text-sm text-emerald-700 dark:text-emerald-400">
-                  <FiCheckCircle className="shrink-0" aria-hidden="true" />
-                  {alertasError ? "No se pudieron confirmar las alertas de la cartera." : "Cartera sin créditos vencidos ni en mora."}
-                </p>
-              )}
-              {avisosCartera.map((a) => {
-                const Icono = a.icono;
-                return (
-                  <Link key={a.clave} href={a.href} className="flex items-center gap-3 px-1 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${a.tono}`}><Icono aria-hidden="true" /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-sm font-semibold text-slate-800 dark:text-white">{a.titulo}</span>
-                      <span className="block text-xs text-slate-500">{a.detalle}</span>
-                    </span>
-                    <FiChevronRight className="shrink-0 text-slate-300" aria-hidden="true" />
-                  </Link>
-                );
-              })}
-              {puedeVerAlertas(user) && <PendientesRevision refreshKey={movimientosRefreshKey} compacto />}
-            </div>
-          </section>
+          <AtencionLista grupos={grupos} cajaNegativa={cajaNegativa} alertasError={alertasError}>
+            {puedeVerAlertas(user) && <PendientesRevision refreshKey={movimientosRefreshKey} compacto />}
+          </AtencionLista>
 
           <UltimosDias tiendaId={t.id} zonaHoraria={t.zona_horaria || zonaRuta} refreshKey={movimientosRefreshKey} />
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <CarteraResumen tienda={tienda} cartera={cartera} />
+            <CarteraResumen tienda={tienda} cartera={cartera} grupos={grupos} />
             <ResumenAnual tienda={tienda} />
           </div>
         </div>

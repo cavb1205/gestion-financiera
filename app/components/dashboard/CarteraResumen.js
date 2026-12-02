@@ -5,16 +5,24 @@ import { FiArrowRight, FiPieChart } from "react-icons/fi";
 import { formatMoney } from "../../utils/format";
 import { composicionCartera, plataEnCaja } from "./dashboard-model.mjs";
 
+// Mismos grupos y nombres que la lista "Atención".
 const PARTES = [
+  { clave: "alDia", etiqueta: "Al día", color: "bg-emerald-500" },
+  { clave: "atrasado", etiqueta: "Van atrasados", color: "bg-amber-400" },
+  { clave: "dejaron", etiqueta: "Dejaron de pagar", color: "bg-orange-500" },
+  { clave: "vencido", etiqueta: "Fecha final pasada", color: "bg-rose-600" },
+];
+const PARTES_SIN_GRUPOS = [
   { clave: "alDia", etiqueta: "Al día", color: "bg-emerald-500" },
   { clave: "mora", etiqueta: "En mora", color: "bg-amber-500" },
   { clave: "vencido", etiqueta: "Vencido", color: "bg-rose-600" },
 ];
 
 /** Saldo por cobrar y su composición (mismas reglas que Evolución de la mora). */
-export default function CarteraResumen({ tienda, cartera }) {
+export default function CarteraResumen({ tienda, cartera, grupos = null }) {
   const t = tienda?.tienda || {};
-  const partes = composicionCartera(cartera);
+  const partes = composicionCartera(cartera, grupos);
+  const lista = grupos ? PARTES : PARTES_SIN_GRUPOS;
   const enCaja = plataEnCaja(t);
   const creditos = cartera?.cartera?.creditos;
 
@@ -35,14 +43,15 @@ export default function CarteraResumen({ tienda, cartera }) {
       {partes ? (
         <div className="mt-4">
           <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="img"
-            aria-label={PARTES.map((p) => `${p.etiqueta} ${partes[p.clave].toFixed(0)}%`).join(", ")}>
-            {PARTES.map((p) => <div key={p.clave} className={`h-full ${p.color}`} style={{ width: `${partes[p.clave]}%` }} />)}
+            aria-label={lista.map((p) => `${p.etiqueta} ${partes[p.clave].toFixed(0)}%`).join(", ")}>
+            {lista.map((p) => <div key={p.clave} className={`h-full ${p.color}`} style={{ width: `${partes[p.clave]}%` }} />)}
           </div>
-          <ul className="mt-2 grid grid-cols-3 gap-2 text-xs">
-            {PARTES.map((p) => (
+          <p className="mt-1 text-[11px] text-slate-400">Porcentaje del saldo por cobrar.</p>
+          <ul className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+            {lista.map((p) => (
               <li key={p.clave} className="min-w-0">
-                <span className="flex items-center gap-1 text-slate-500"><span className={`h-2 w-2 shrink-0 rounded-full ${p.color}`} />{p.etiqueta}</span>
-                <span className="font-bold tabular-nums text-slate-800 dark:text-white">{partes[p.clave].toFixed(0)}%</span>
+                <span className="flex items-center gap-1.5 text-slate-500"><span className={`h-2 w-2 shrink-0 rounded-full ${p.color}`} />{p.etiqueta}
+                  <span className="ml-auto font-bold tabular-nums text-slate-800 dark:text-white">{partes[p.clave].toFixed(0)}%</span></span>
               </li>
             ))}
           </ul>
