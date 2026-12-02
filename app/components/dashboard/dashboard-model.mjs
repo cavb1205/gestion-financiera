@@ -103,11 +103,101 @@ export function variacionPct(actual, anterior) {
   return ((actual - anterior) / Math.abs(anterior)) * 100;
 }
 
-/** Al día / en mora / vencido como % del saldo de la cartera (para la barra de composición). */
-export function composicionCartera(cartera) {
+/**
+ * Composición del saldo de la cartera en % (barra del resumen de Cartera). Con los grupos de
+ * Atención: al día, van atrasados, dejaron de pagar y vencidos (los mismos de la lista).
+ */
+export function composicionCartera(cartera, grupos = null) {
   const total = cartera?.cartera?.saldo || 0;
   if (!total) return null;
-  const vencido = (cartera.vencidos.saldo / total) * 100;
-  const mora = (cartera.enMora.saldo / total) * 100;
+  const p = (saldo) => (num(saldo) / total) * 100;
+  if (grupos) {
+    const vencido = p(grupos.vencidos.saldo), dejaron = p(grupos.dejaron_de_pagar.saldo), atrasado = p(grupos.atrasados.saldo);
+    return { alDia: Math.max(0, 100 - vencido - dejaron - atrasado), atrasado, dejaron, vencido };
+  }
+  const vencido = p(cartera.vencidos.saldo);
+  const mora = p(cartera.enMora.saldo);
   return { alDia: Math.max(0, 100 - vencido - mora), mora, vencido };
+}
+
+// ── Atención: grupos del backend (GET /tiendas/dashboard/alertas/, campo `grupos`) ──
+export const GRUPOS_ATENCION = [
+  { clave: "vencidos", tono: "rose", titulo: (n) => `${n} ${n === 1 ? "ya pasó su fecha final" : "ya pasaron su fecha final"}`,
+    ayuda: "Terminó el plazo del crédito y todavía debe." },
+  { clave: "dejaron_de_pagar", tono: "orange", titulo: (n) => `${n} ${n === 1 ? "dejó de pagar" : "dejaron de pagar"}`,
+    ayuda: "Varios días de cobro seguidos sin abonar: 3 o más en diarios, 9 en semanales y 35 en mensuales. Los domingos no cuentan." },
+  { clave: "atrasados", tono: "amber", titulo: (n) => `${n} ${n === 1 ? "va atrasado" : "van atrasados"}`,
+    ayuda: "Siguen abonando, pero menos de lo que les toca." },
+  { clave: "por_terminar", tono: "sky", titulo: (n) => `${n} ${n === 1 ? "termina pronto y va al día" : "terminan pronto y van al día"}`,
+    ayuda: "Les quedan 3 cuotas o menos y no deben nada atrasado: buen momento para ofrecer renovación." },
+];
+
+const lista = (v) => (Array.isArray(v) ? v : []);
+const cuotasTexto = (n) => {
+  const r = Math.round(num(n) * 10) / 10;
+  return `${String(r).replace(".", ",")} ${r === 1 ? "cuota" : "cuotas"}`;
+};
+const diasTexto = (n) => `${num(n)} ${num(n) === 1 ? "día" : "días"}`;
+
+/** Grupos de Atención normalizados; null si el backend aún no los envía. */
+export function leerGruposAtencion(data) {
+  const g = data?.grupos;
+  if (!g) return null;
+  const grupo = (x) => ({
+    creditos: num(x?.creditos), saldo: Math.round(num(x?.saldo)),
+    sinAbonar: num(x?.sin_abonar), importeAtrasado: Math.round(num(x?.importe_atrasado)),
+    items: lista(x?.items).map((i) => ({ ...i, saldo: Math.round(num(i.saldo)), importe_atrasado: Math.round(num(i.importe_atrasado)) })),
+  });
+  return {
+    creditosActivos: num(g.creditos_activos), conSeguimiento: num(g.con_seguimiento),
+    ultimoRegistro: g.ultimo_registro || null, diasSinRegistros: g.dias_sin_registros ?? null,
+    vencidos: grupo(g.vencidos), dejaron_de_pagar: grupo(g.dejaron_de_pagar),
+    atrasados: grupo(g.atrasados), por_terminar: grupo(g.por_terminar),
+  };
+}
+
+/** Frase corta y clara para un crédito de un grupo. */
+export function fraseCredito(clave, i, formatoDinero = (v) => String(v)) {
+  if (clave === "vencidos") {
+    const fin = num(i.dias_desde_el_final) === 0 ? "Terminó hoy" : `Terminó hace ${diasTexto(i.dias_desde_el_final)}`;
+    return i.sin_abonar ? `${fin} · ${diasTexto(i.dias_sin_abonar)} sin abonar` : `${fin} · sigue abonando`;
+  }
+  if (clave === "dejaron_de_pagar") {
+    return i.sin_primer_abono ? `Nunca ha abonado · ${diasTexto(i.dias_sin_abonar)} desde el préstamo` : `${diasTexto(i.dias_sin_abonar)} sin abonar`;
+  }
+  if (clave === "atrasados") {
+    if (i.sin_primer_abono) return "Todavía no hace su primer abono";
+    if (num(i.cuotas_atrasadas) < 1) return "No abonó en su último día de cobro";
+    return `Debe ${cuotasTexto(i.cuotas_atrasadas)}${i.importe_atrasado ? ` (${formatoDinero(i.importe_atrasado)})` : ""} · sigue abonando`;
+  }
+  if (clave === "por_terminar") return `Le ${num(i.cuotas_restantes) === 1 ? "queda" : "quedan"} ${cuotasTexto(i.cuotas_restantes)}`;
+  return "";
+}
+
+/** Resumen de una fila de grupo (debajo del título). */
+export function detalleGrupo(clave, g, formatoDinero = (v) => String(v)) {
+  const deben = `${g.creditos === 1 ? "Debe" : "Deben"} ${formatoDinero(g.saldo)}`;
+  if (clave === "vencidos") return g.sinAbonar ? `${deben} · ${g.sinAbonar} sin abonar hace días` : `${deben} · todos siguen abonando`;
+  if (clave === "atrasados") return g.importeAtrasado ? `${formatoDinero(g.importeAtrasado)} en cuotas atrasadas · siguen abonando` : "Siguen abonando, pero menos de lo que les toca";
+  if (clave === "por_terminar") return `${deben} · buen momento para ofrecer renovación`;
+  return deben;
+}
+
+// Tipos que la lista "Atención" del dashboard ya muestra como créditos atrasados: no se repiten.
+const YA_EN_ATENCION = new Set(["RIESGO_CARTERA", "SIN_PRIMER_ABONO"]);
+const NOMBRES_TIPO = {
+  VENTA_CON_ALERTAS: ["crédito otorgado con señales para revisar", "créditos otorgados con señales para revisar"],
+  INCONSISTENCIA: ["dato inconsistente (por ejemplo, saldo negativo)", "datos inconsistentes (por ejemplo, saldo negativo)"],
+  CIERRE_AUSENTE: ["aviso de cierres de caja pendientes", "avisos de cierres de caja pendientes"],
+};
+
+/** Revisiones administrativas pendientes de una ruta, sin lo que ya muestra "Atención". */
+export function revisionesDeRuta(resumen) {
+  if (!resumen?.por_tipo) return null;
+  const tipos = Object.entries(resumen.por_tipo).filter(([tipo, n]) => !YA_EN_ATENCION.has(tipo) && n > 0)
+    .sort((a, b) => b[1] - a[1]);
+  return {
+    total: tipos.reduce((s, [, n]) => s + n, 0),
+    detalle: tipos.map(([tipo, n]) => `${n} ${(NOMBRES_TIPO[tipo] || ["caso", "casos"])[n === 1 ? 0 : 1]}`).join(" · "),
+  };
 }

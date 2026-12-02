@@ -5,8 +5,9 @@ import Link from "next/link";
 import { FiArrowRight, FiAlertTriangle, FiChevronRight, FiRefreshCw } from "react-icons/fi";
 import { apiFetch, getApiError } from "../../utils/api";
 import { consultaAlertas, validarPendientes } from "../../utils/alertas.mjs";
+import { revisionesDeRuta } from "./dashboard-model.mjs";
 
-export default function PendientesRevision({ refreshKey = 0, compacto = false }) {
+export default function PendientesRevision({ refreshKey = 0, compacto = false, tiendaId = null }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -16,7 +17,7 @@ export default function PendientesRevision({ refreshKey = 0, compacto = false })
     setLoading(true);
     const cargar = async () => {
       try {
-        const response = await apiFetch(consultaAlertas({ resumen: true }));
+        const response = await apiFetch(consultaAlertas({ resumen: true, ruta: tiendaId ?? "todas" }));
         if (!response.ok)
           throw new Error(
             await getApiError(
@@ -44,20 +45,23 @@ export default function PendientesRevision({ refreshKey = 0, compacto = false })
     return () => {
       vigente = false;
     };
-  }, [refreshKey, retry]);
+  }, [refreshKey, retry, tiendaId]);
   // Fila para la lista "Atención" del dashboard: solo lo que falta revisar.
   if (compacto) {
     if (loading || error || !data) return null;
-    const sinRevisar = Math.max(0, data.resumen.total - data.resumen.revisadas);
+    const revisiones = revisionesDeRuta(data.resumen);
+    const sinRevisar = revisiones ? revisiones.total : Math.max(0, data.resumen.total - data.resumen.revisadas);
     if (sinRevisar === 0) return null;
     return (
-      <Link href="/dashboard/alertas" className="flex items-center gap-3 px-1 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40">
+      <Link href={tiendaId ? `/dashboard/alertas?ruta=${tiendaId}` : "/dashboard/alertas"} className="flex items-center gap-3 px-1 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/40">
         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300">
           <FiAlertTriangle aria-hidden="true" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold text-slate-800 dark:text-white">{sinRevisar} pendientes de revisión en todas tus rutas</span>
-          <span className="block text-xs text-slate-500">Casos administrativos para revisar; no son pérdidas confirmadas.</span>
+          <span className="block text-sm font-semibold text-slate-800 dark:text-white">
+            {sinRevisar} {sinRevisar === 1 ? "revisión pendiente" : "revisiones pendientes"}{tiendaId ? " en esta ruta" : " en todas tus rutas"}
+          </span>
+          <span className="block text-xs text-slate-500">{revisiones?.detalle || "Casos administrativos para revisar; no son pérdidas confirmadas."}</span>
         </span>
         <FiChevronRight className="shrink-0 text-slate-300" aria-hidden="true" />
       </Link>

@@ -218,6 +218,7 @@ Además de los KPIs históricos (`utilidad_estimada_*`, `ventas_netas_*`, `perdi
 
 #### `GET /tiendas/dashboard/alertas/t/<tienda_id>/`
 Solo lectura; bloqueado si la ruta fue vencida por corrección administrativa. Respuesta `version: 1`: `hoy`, `cartera {creditos, saldo}`, `vencidos {creditos, saldo, pct}` (pasaron su fecha final, `agente_informe._vencidos`) y `en_mora {creditos, saldo, pct, mas_30 {creditos, saldo}}` (tramos de la app sin domingos, `agente_informe._sin_abonar`, sin repetir los vencidos). Mismas reglas que Evolución de la mora.
+Además `grupos` (lista «Atención»): `creditos_activos`, `con_seguimiento`, `ultimo_registro` y `dias_sin_registros` (días de cobro cerrados, sin domingos, sin ningún abono ni visita en la ruta), y cuatro grupos que no se cruzan, cada uno con `creditos`, `saldo` e `items` (los créditos exactos): `vencidos` (`dias_desde_el_final`, `dias_sin_abonar`, `sin_abonar`; `sin_abonar` total), `dejaron_de_pagar` (`dias_sin_abonar`, `sin_primer_abono`), `atrasados` (`riesgo_cartera.en_mora` de /ventas/activas sin los anteriores: `cuotas_atrasadas`, `importe_atrasado`, `sin_primer_abono`; `importe_atrasado` total) y `por_terminar` (al día, 3 cuotas o menos, fecha final no pasada: `cuotas_restantes`). vencidos + dejaron_de_pagar + atrasados = créditos en mora del reporte de Cartera.
 
 #### `GET /tiendas/dashboard/movimientos/<desde>/<hasta>/t/<tienda_id>/`
 `aportes`, `gastos`, `utilidades`, `ventas` (cada una con `es_renovacion`) y `abonos` (`{fecha, total, cantidad}` por día, sin renovaciones ni ajustes).

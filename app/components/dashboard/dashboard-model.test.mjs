@@ -88,4 +88,33 @@ test("composición de la cartera", async () => {
   const c = composicionCartera({ cartera: { saldo: 1000 }, vencidos: { saldo: 250 }, enMora: { saldo: 100 } });
   assert.deepEqual(c, { alDia: 65, mora: 10, vencido: 25 });
   assert.equal(composicionCartera({ cartera: { saldo: 0 }, vencidos: { saldo: 0 }, enMora: { saldo: 0 } }), null);
+  const grupos = { vencidos: { saldo: 250 }, dejaron_de_pagar: { saldo: 50 }, atrasados: { saldo: 200 } };
+  assert.deepEqual(composicionCartera({ cartera: { saldo: 1000 } }, grupos), { alDia: 50, atrasado: 20, dejaron: 5, vencido: 25 });
+});
+
+test("grupos de Atención y frases por crédito", async () => {
+  const { leerGruposAtencion, fraseCredito, detalleGrupo } = await import("./dashboard-model.mjs");
+  const g = leerGruposAtencion({ grupos: {
+    creditos_activos: 27, con_seguimiento: 20, ultimo_registro: "2026-12-02", dias_sin_registros: 0,
+    vencidos: { creditos: 2, saldo: "2750000.00", sin_abonar: 1, items: [
+      { venta_id: 1, cliente: "Carla", saldo: "2150000.00", dias_desde_el_final: 16, dias_sin_abonar: 11, sin_abonar: true },
+      { venta_id: 2, cliente: "Sara", saldo: "600000.00", dias_desde_el_final: 1, dias_sin_abonar: 1, sin_abonar: false }] },
+    dejaron_de_pagar: { creditos: 1, saldo: "1800000.00", items: [{ venta_id: 3, cliente: "Viviana", saldo: "1800000.00", dias_sin_abonar: 24 }] },
+    atrasados: { creditos: 2, saldo: "900000.00", importe_atrasado: "570000.00", items: [
+      { venta_id: 4, cliente: "Jano", saldo: "800000.00", cuotas_atrasadas: 7.12, importe_atrasado: "570000.00" },
+      { venta_id: 5, cliente: "Nestor", saldo: "100000.00", cuotas_atrasadas: 0, importe_atrasado: "0.00" }] },
+    por_terminar: { creditos: 1, saldo: "360000.00", items: [{ venta_id: 6, cliente: "Elias", saldo: "360000.00", cuotas_restantes: 1 }] },
+  } });
+  assert.equal(g.conSeguimiento, 20);
+  assert.equal(g.vencidos.items[0].saldo, 2150000);
+  const dinero = (v) => `$${v}`;
+  assert.equal(fraseCredito("vencidos", g.vencidos.items[0]), "Terminó hace 16 días · 11 días sin abonar");
+  assert.equal(fraseCredito("vencidos", g.vencidos.items[1]), "Terminó hace 1 día · sigue abonando");
+  assert.equal(fraseCredito("dejaron_de_pagar", g.dejaron_de_pagar.items[0]), "24 días sin abonar");
+  assert.equal(fraseCredito("atrasados", g.atrasados.items[0], dinero), "Debe 7,1 cuotas ($570000) · sigue abonando");
+  assert.equal(fraseCredito("atrasados", g.atrasados.items[1]), "No abonó en su último día de cobro");
+  assert.equal(fraseCredito("por_terminar", g.por_terminar.items[0]), "Le queda 1 cuota");
+  assert.equal(detalleGrupo("vencidos", g.vencidos, dinero), "Deben $2750000 · 1 sin abonar hace días");
+  assert.equal(detalleGrupo("dejaron_de_pagar", g.dejaron_de_pagar, dinero), "Debe $1800000");
+  assert.equal(leerGruposAtencion({ version: 1 }), null);
 });
