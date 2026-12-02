@@ -7,6 +7,7 @@ import { apiFetch } from "../../utils/api";
 import { formatMoney } from "../../utils/format";
 import { getAppDateString, shiftAppDate } from "../../utils/datetime";
 import { leerRespuestaReporte, resumirReporte } from "../../dashboard/reportes/utilidad/report-model.js";
+import { leerRespuestaRentabilidad } from "../../dashboard/reportes/rentabilidad/rentabilidad-model.mjs";
 import { resumenUltimosDias, variacionPct } from "./dashboard-model.mjs";
 
 const DIAS = 30;
@@ -29,6 +30,7 @@ function Cambio({ actual, anterior }) {
  */
 export default function UltimosDias({ tiendaId, zonaHoraria, refreshKey = 0 }) {
   const [estado, setEstado] = useState({ cargando: true, error: "", actual: null, anterior: null });
+  const [rentabilidad, setRentabilidad] = useState(null); // del reporte de Rentabilidad (opcional)
   const fin = getAppDateString(0, new Date(), zonaHoraria);
   const inicio = shiftAppDate(fin, -(DIAS - 1));
   const finAnterior = shiftAppDate(inicio, -1);
@@ -45,6 +47,17 @@ export default function UltimosDias({ tiendaId, zonaHoraria, refreshKey = 0 }) {
     Promise.all([pedir(inicio, fin), pedir(inicioAnterior, finAnterior)])
       .then(([actual, anterior]) => { if (vigente) setEstado({ cargando: false, error: "", actual, anterior }); })
       .catch((err) => { if (vigente) setEstado((e) => ({ ...e, cargando: false, error: err.message })); });
+    // Misma cifra que Reportes → Rentabilidad; si falla, la sección se muestra sin ella.
+    apiFetch(`/tiendas/reportes/rentabilidad/${fin}/t/${tiendaId}/`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!vigente || !data) return;
+        try {
+          const r = leerRespuestaRentabilidad(data, fin, tiendaId);
+          setRentabilidad({ mensual: r.rentabilidad.mensual, invertido: r.capital.invertido });
+        } catch { setRentabilidad(null); }
+      })
+      .catch(() => {});
     return () => { vigente = false; };
   }, [tiendaId, inicio, fin, inicioAnterior, finAnterior, refreshKey]);
 
@@ -72,6 +85,17 @@ export default function UltimosDias({ tiendaId, zonaHoraria, refreshKey = 0 }) {
         </div>
       ) : (
         <>
+          {rentabilidad?.mensual !== null && rentabilidad?.mensual !== undefined && (
+            <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-2xl bg-indigo-50/70 px-4 py-3 dark:bg-indigo-950/30">
+              <span className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">Rentabilidad mensual</span>
+              <span className={`text-xl font-black tabular-nums ${rentabilidad.mensual < 0 ? "text-rose-600 dark:text-rose-400" : "text-indigo-700 dark:text-indigo-300"}`}>
+                {rentabilidad.mensual.toFixed(1).replace(".", ",")}%
+              </span>
+              <span className="w-full text-[11px] text-slate-500">
+                Utilidad de las últimas 4 semanas sobre {formatMoney(rentabilidad.invertido)} invertidos (cartera + caja), igual que el reporte de Rentabilidad.
+              </span>
+            </div>
+          )}
           <dl className="grid grid-cols-2 gap-3 2xl:grid-cols-4">
             {[
               { clave: "cobrado", etiqueta: "Cobrado", tono: "text-slate-800 dark:text-white" },

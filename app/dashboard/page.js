@@ -213,13 +213,22 @@ export default function DashboardPage() {
   );
   const cajaNegativa = Number(t.caja ?? 0) < 0;
   const cajaPositiva = !cajaNegativa;
-  const requiereAtencion = cajaNegativa || (grupos?.conSeguimiento || 0) > 0 || alertas.fallasHoy > 0 || (grupos?.diasSinRegistros || 0) >= 2;
+  // Etiqueta de la cabecera: dice algo concreto (no un "requiere atención" casi permanente).
+  const enSeguimiento = grupos?.conSeguimiento || 0;
+  const sinRegistros = (grupos?.diasSinRegistros || 0) >= 2;
+  const requiereAtencion = cajaNegativa || enSeguimiento > 0 || sinRegistros;
   const estadoOperativo = dashboardError || alertasError
     ? "Datos desactualizados"
-    : requiereAtencion
-      ? "Requiere atención"
-      : "Al día";
-  const estadoOperativoClasses = dashboardError || alertasError
+    : cajaNegativa
+      ? "Caja en negativo"
+      : sinRegistros
+        ? "Sin cobros registrados"
+        : !grupos
+          ? "Revisando cartera"
+          : enSeguimiento > 0
+            ? `${enSeguimiento} ${enSeguimiento === 1 ? "crédito" : "créditos"} en seguimiento`
+            : "Cartera al día";
+  const estadoOperativoClasses = dashboardError || alertasError || !grupos
     ? "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"
     : cajaNegativa
       ? "bg-rose-100 dark:bg-rose-900/30 text-rose-700 dark:text-rose-400"
@@ -423,10 +432,12 @@ export default function DashboardPage() {
         <div className="glass rounded-[1.5rem] p-4 sm:p-5">
           <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Cobrado hoy</p>
           <p className="mt-2 whitespace-nowrap text-xl sm:text-2xl lg:text-xl xl:text-2xl font-black tabular-nums tracking-tight text-slate-800 dark:text-white">{formatMoney(t.recaudos_dia)}</p>
-          <p className="mt-1 text-[11px] text-slate-500">
+          {/* Dos ideas separadas: lo cobrado hoy (arriba) y qué parte de las cuotas de hoy ya está
+              cubierta, contando adelantos de días anteriores (regla del reporte de Cobranza). */}
+          <p className="mt-1 text-[11px] leading-snug text-slate-500">
             {cobranzaHoy
               ? esperadoHoy > 0
-                ? <>{cobranzaHoy.cumplimientoPct !== null ? `${cobranzaHoy.cumplimientoPct.toFixed(0)}% ` : ""}de {formatMoney(esperadoHoy)} que tocaba</>
+                ? <>Cuotas de hoy: <strong className="font-semibold text-slate-700 dark:text-slate-200">{cobranzaHoy.cumplimientoPct !== null ? `${cobranzaHoy.cumplimientoPct.toFixed(0)}%` : "—"} cubiertas</strong> de {formatMoney(esperadoHoy)} (con adelantos)</>
                 : "Hoy no hay cuotas programadas"
               : "Abonos registrados hoy"}
           </p>
