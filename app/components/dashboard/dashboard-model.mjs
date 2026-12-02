@@ -146,13 +146,15 @@ export function leerGruposAtencion(data) {
   const grupo = (x) => ({
     creditos: num(x?.creditos), saldo: Math.round(num(x?.saldo)),
     sinAbonar: num(x?.sin_abonar), importeAtrasado: Math.round(num(x?.importe_atrasado)),
-    items: lista(x?.items).map((i) => ({ ...i, saldo: Math.round(num(i.saldo)), importe_atrasado: Math.round(num(i.importe_atrasado)) })),
+    items: lista(x?.items).map((i) => ({ ...i, saldo: Math.round(num(i.saldo)), importe_atrasado: Math.round(num(i.importe_atrasado)),
+      capital_pendiente: Math.round(num(i.capital_pendiente)), cuota: Math.round(num(i.cuota)) })),
   });
   return {
     creditosActivos: num(g.creditos_activos), conSeguimiento: num(g.con_seguimiento),
     ultimoRegistro: g.ultimo_registro || null, diasSinRegistros: g.dias_sin_registros ?? null,
     vencidos: grupo(g.vencidos), dejaron_de_pagar: grupo(g.dejaron_de_pagar),
     atrasados: grupo(g.atrasados), por_terminar: grupo(g.por_terminar),
+    al_dia: grupo(g.al_dia),
   };
 }
 
@@ -171,6 +173,11 @@ export function fraseCredito(clave, i, formatoDinero = (v) => String(v)) {
     return `Debe ${cuotasTexto(i.cuotas_atrasadas)}${i.importe_atrasado ? ` (${formatoDinero(i.importe_atrasado)})` : ""} · sigue abonando`;
   }
   if (clave === "por_terminar") return `Le ${num(i.cuotas_restantes) === 1 ? "queda" : "quedan"} ${cuotasTexto(i.cuotas_restantes)}`;
+  if (clave === "al_dia") {
+    const restan = i.cuotas_restantes != null && num(i.cuotas_restantes) <= 3
+      ? ` · le ${num(i.cuotas_restantes) === 1 ? "queda" : "quedan"} ${cuotasTexto(i.cuotas_restantes)}` : "";
+    return `${num(i.dias_sin_abonar) === 0 ? "Abonó en su último día de cobro" : `${diasTexto(i.dias_sin_abonar)} sin abonar`}${restan}`;
+  }
   return "";
 }
 
