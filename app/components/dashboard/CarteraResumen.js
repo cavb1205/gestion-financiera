@@ -25,6 +25,8 @@ export default function CarteraResumen({ tienda, cartera, grupos = null }) {
   const lista = grupos ? PARTES : PARTES_SIN_GRUPOS;
   const enCaja = plataEnCaja(t);
   const creditos = cartera?.cartera?.creditos;
+  // Mismo total que la barra y el reporte de Cartera (créditos con saldo); sin él, el del detalle de la ruta.
+  const porCobrar = cartera?.cartera ? cartera.cartera.saldo : t.dinero_x_cobrar;
 
   return (
     <section aria-labelledby="titulo-cartera" className="glass h-full rounded-[2rem] p-5 sm:p-6">
@@ -37,7 +39,7 @@ export default function CarteraResumen({ tienda, cartera, grupos = null }) {
         </Link>
       </div>
       <p className="text-[10px] font-bold uppercase tracking-wide text-slate-400">Por cobrar</p>
-      <p className="whitespace-nowrap text-2xl font-black tabular-nums text-slate-800 dark:text-white">{formatMoney(t.dinero_x_cobrar)}</p>
+      <p className="whitespace-nowrap text-2xl font-black tabular-nums text-slate-800 dark:text-white">{formatMoney(porCobrar)}</p>
       <p className="text-xs text-slate-500">{creditos !== undefined ? `${creditos} créditos activos · ` : ""}saldo con interés</p>
 
       {partes ? (

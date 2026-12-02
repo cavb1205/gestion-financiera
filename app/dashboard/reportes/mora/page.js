@@ -9,15 +9,16 @@ import { getAppDateString, shiftAppDate } from "../../../utils/datetime";
 import LoadingSpinner from "@/app/components/LoadingSpinner";
 import { IndicatorHelp } from "../utilidad/_components/ReportMetric";
 import {
-  OPCIONES_SEMANAS, TRAMOS, crearCsvMora, diferenciaPp, leerRespuestaMora, resumenMora,
+  GRUPOS, OPCIONES_SEMANAS, crearCsvMora, diferenciaPp, leerRespuestaMora, resumenMora,
 } from "./mora-model.mjs";
 
 const fechaCorta = (fecha) => formatDate(fecha, { day: "numeric", month: "short" });
 const textoPct = (pct) => (pct === null ? "—" : `${pct.toFixed(1)}%`);
 
-function CambioPp({ valor, base }) {
+function CambioPp({ valor, base, subirEsBueno = false }) {
   if (valor === null) return <span className="text-xs text-slate-400">sin comparación</span>;
-  const color = valor > 0 ? "text-rose-600 dark:text-rose-400" : valor < 0 ? "text-emerald-600 dark:text-emerald-400" : "text-slate-500";
+  const malo = subirEsBueno ? valor < 0 : valor > 0;
+  const color = valor === 0 ? "text-slate-500" : malo ? "text-rose-600 dark:text-rose-400" : "text-emerald-600 dark:text-emerald-400";
   const texto = valor === 0 ? "sin cambio" : `${valor > 0 ? "subió" : "bajó"} ${Math.abs(valor).toFixed(1)} puntos`;
   return <span className={`text-xs font-semibold ${color}`}>{texto} desde el {fechaCorta(base)}</span>;
 }
@@ -105,8 +106,8 @@ function ReporteMora({ tienda }) {
           <p className="mb-1 text-sm font-semibold text-indigo-600 dark:text-indigo-400">{tienda.nombre}</p>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white md:text-3xl">Evolución de la mora</h1>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-500 dark:text-slate-400">
-            Qué parte de la cartera está atrasada y hace cuánto, semana a semana. Sirve para ver si la ruta mejora o empeora,
-            no solo cómo está hoy.
+            Cómo cambia la cartera semana a semana, con los mismos grupos del dashboard: al día, van atrasados, dejaron de pagar
+            y fecha final pasada. Sirve para ver si la ruta mejora o empeora, no solo cómo está hoy.
           </p>
         </div>
         <div className="flex gap-2">
@@ -162,30 +163,33 @@ function ReporteMora({ tienda }) {
         ) : (
           <>
             <section aria-label="Resumen" className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Tarjeta titulo="Cartera en mora" valor={textoPct(ultima.enMora.pct)}
-                descripcion={`${formatMoney(ultima.enMora.saldo)} de ${formatMoney(ultima.cartera.saldo)} · ${ultima.enMora.creditos} créditos`}
-                ayuda="Saldo de los créditos atrasados sobre el saldo total de la cartera, al cierre de la fecha. Un crédito entra en mora desde el primer tramo de la app para su plazo: 3 días sin abonar en diario, 9 en semanal y 35 en mensual. Los domingos no cuentan como día sin abonar.">
-                {base && <div className="mt-1"><CambioPp valor={diferenciaPp(ultima.enMora.pct, base.enMora.pct)} base={base.fecha} /></div>}
+              <Tarjeta titulo="Con atraso" valor={textoPct(ultima.conAtraso.pct)}
+                descripcion={`${formatMoney(ultima.conAtraso.saldo)} de ${formatMoney(ultima.cartera.saldo)} · ${ultima.conAtraso.creditos} de ${ultima.cartera.creditos} créditos`}
+                ayuda="Saldo de los créditos que no van al día (van atrasados, dejaron de pagar o pasaron su fecha final) sobre el saldo de la cartera, al cierre de la fecha.">
+                {base && <div className="mt-1"><CambioPp valor={diferenciaPp(ultima.conAtraso.pct, base.conAtraso.pct)} base={base.fecha} /></div>}
               </Tarjeta>
-              <Tarjeta titulo="Más de 30 días" valor={textoPct(ultima.mas30.pct)}
+              <Tarjeta titulo="Dejaron de pagar" valor={textoPct(ultima.grupos.dejo_de_pagar.pct)}
+                descripcion={`${formatMoney(ultima.grupos.dejo_de_pagar.saldo)} · ${ultima.grupos.dejo_de_pagar.creditos} créditos`}
+                ayuda="Varios días de cobro seguidos sin abonar: 3 o más en diarios, 9 en semanales y 35 en mensuales. Los domingos no cuentan.">
+                {base && <div className="mt-1"><CambioPp valor={diferenciaPp(ultima.grupos.dejo_de_pagar.pct, base.grupos.dejo_de_pagar.pct)} base={base.fecha} /></div>}
+              </Tarjeta>
+              <Tarjeta titulo="Fecha final pasada" valor={textoPct(ultima.grupos.vencido.pct)}
+                descripcion={`${formatMoney(ultima.grupos.vencido.saldo)} · ${ultima.grupos.vencido.creditos} créditos`}
+                ayuda="Terminó el plazo del crédito y todavía debe, aunque siga abonando.">
+                {base && <div className="mt-1"><CambioPp valor={diferenciaPp(ultima.grupos.vencido.pct, base.grupos.vencido.pct)} base={base.fecha} /></div>}
+              </Tarjeta>
+              <Tarjeta titulo="Más de 30 días sin abonar" valor={textoPct(ultima.mas30.pct)}
                 descripcion={`${formatMoney(ultima.mas30.saldo)} · ${ultima.mas30.creditos} créditos`}
-                ayuda="La parte más difícil de recuperar: créditos con más de 30 días sin abonar (o de mora, en semanal y mensual). Si sube mientras la mora total baja, la mora se está envejeciendo.">
+                ayuda="La parte más difícil de recuperar. Si sube mientras el atraso total baja, la mora se está envejeciendo.">
                 {base && <div className="mt-1"><CambioPp valor={diferenciaPp(ultima.mas30.pct, base.mas30.pct)} base={base.fecha} /></div>}
               </Tarjeta>
-              <Tarjeta titulo="Al día" valor={textoPct(ultima.cartera.saldo ? 100 - (ultima.enMora.pct ?? 0) : null)}
-                descripcion={`${formatMoney(ultima.alDia.saldo)} · ${ultima.alDia.creditos} créditos`}
-                ayuda="Créditos que no han llegado al primer tramo de atraso de su plazo." />
-              <Tarjeta titulo="Vencidos con saldo" valor={String(ultima.vencidos.creditos)}
-                descripcion={`${formatMoney(ultima.vencidos.saldo)} · ${textoPct(ultima.vencidos.pct)} de la cartera`}
-                ayuda="Créditos que pasaron su fecha final y todavía deben. Pueden estar también en un tramo de mora si dejaron de abonar." />
             </section>
 
             <section className="glass mb-6 rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
-              <h2 className="font-semibold text-slate-900 dark:text-white">Composición de la cartera por semana</h2>
-              <p className="mt-1 text-sm text-slate-500">Cada barra es el 100 % del saldo de la cartera en esa fecha.</p>
+              <h2 className="font-semibold text-slate-900 dark:text-white">Cómo estaba la cartera cada semana</h2>
+              <p className="mt-1 text-sm text-slate-500">Cada barra es el 100 % del saldo de la cartera en esa fecha. A la derecha, el % con atraso.</p>
               <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 dark:text-slate-300" aria-label="Leyenda">
-                <li className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-emerald-500" />Al día</li>
-                {TRAMOS.map((t) => <li key={t.clave} className="flex items-center gap-1.5"><span className={`h-3 w-3 rounded-sm ${t.color}`} />{t.etiqueta}</li>)}
+                {GRUPOS.map((g) => <li key={g.clave} className="flex items-center gap-1.5"><span className={`h-3 w-3 rounded-sm ${g.color}`} />{g.etiqueta}</li>)}
               </ul>
               <ul className="mt-4 space-y-2.5">
                 {fotosRecientes.map((f) => (
@@ -193,12 +197,11 @@ function ReporteMora({ tienda }) {
                     <span className="text-slate-600 dark:text-slate-300">{fechaCorta(f.fecha)}</span>
                     {f.cartera.saldo > 0 ? (
                       <div className="flex h-4 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="img"
-                        aria-label={`${fechaCorta(f.fecha)}: ${textoPct(f.enMora.pct)} en mora`}>
-                        <div className="h-full bg-emerald-500" style={{ width: `${100 - (f.enMora.pct ?? 0)}%` }} />
-                        {f.tramos.map((t) => <div key={t.clave} className={`h-full ${t.color}`} style={{ width: `${t.pct ?? 0}%` }} />)}
+                        aria-label={`${fechaCorta(f.fecha)}: ${GRUPOS.map((g) => `${g.etiqueta} ${textoPct(f.grupos[g.clave].pct)}`).join(", ")}`}>
+                        {GRUPOS.map((g) => <div key={g.clave} className={`h-full ${g.color}`} style={{ width: `${f.grupos[g.clave].pct ?? 0}%` }} />)}
                       </div>
                     ) : <span className="text-xs text-slate-400">Sin cartera</span>}
-                    <span className="text-right font-semibold tabular-nums text-slate-900 dark:text-white">{textoPct(f.enMora.pct)}</span>
+                    <span className="text-right font-semibold tabular-nums text-slate-900 dark:text-white">{textoPct(f.conAtraso.pct)}</span>
                   </li>
                 ))}
               </ul>
@@ -207,36 +210,36 @@ function ReporteMora({ tienda }) {
             <section className="glass overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800">
               <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
                 <h2 className="font-semibold text-slate-900 dark:text-white">Detalle por semana</h2>
-                <p className="text-sm text-slate-500">Saldos al cierre de cada fecha.</p>
+                <p className="text-sm text-slate-500">Saldos al cierre de cada fecha. Entre paréntesis, número de créditos.</p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-slate-50 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:bg-slate-900/60">
                     <tr>
-                      <th className="px-4 py-3">Fecha</th><th className="px-3 py-3 text-right">Cartera</th><th className="px-3 py-3 text-right">En mora</th>
-                      {TRAMOS.map((t) => <th key={t.clave} className="px-3 py-3 text-right">{t.etiqueta}</th>)}
-                      <th className="px-3 py-3 text-right">Vencidos</th>
+                      <th className="px-4 py-3">Fecha</th><th className="px-3 py-3 text-right">Cartera</th><th className="px-3 py-3 text-right">Con atraso</th>
+                      {GRUPOS.map((g) => <th key={g.clave} className="px-3 py-3 text-right">{g.etiqueta}</th>)}
+                      <th className="px-3 py-3 text-right">Más de 30 días sin abonar</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {fotosRecientes.map((f) => (
                       <tr key={f.fecha}>
                         <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-800 dark:text-slate-200">{fechaCorta(f.fecha)}</td>
-                        <td className="px-3 py-3 text-right tabular-nums">{formatMoney(f.cartera.saldo)}</td>
-                        <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums font-semibold">{textoPct(f.enMora.pct)}</td>
-                        {f.tramos.map((t) => (
-                          <td key={t.clave} className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">
-                            {t.creditos ? <>{formatMoney(t.saldo)} <span className="text-xs text-slate-400">({t.creditos})</span></> : "—"}
+                        <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{formatMoney(f.cartera.saldo)}</td>
+                        <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums font-semibold">{textoPct(f.conAtraso.pct)}</td>
+                        {GRUPOS.map((g) => (
+                          <td key={g.clave} className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">
+                            {f.grupos[g.clave].creditos ? <>{formatMoney(f.grupos[g.clave].saldo)} <span className="text-xs text-slate-400">({f.grupos[g.clave].creditos})</span></> : "—"}
                           </td>
                         ))}
-                        <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">{f.vencidos.creditos ? `${formatMoney(f.vencidos.saldo)} (${f.vencidos.creditos})` : "—"}</td>
+                        <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">{f.mas30.creditos ? <>{formatMoney(f.mas30.saldo)} <span className="text-xs text-slate-400">({f.mas30.creditos})</span></> : "—"}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
               <p className="border-t border-slate-200 px-5 py-3 text-xs text-slate-500 dark:border-slate-800">
-                Importes en saldo (capital más interés pendiente), igual que el reporte de Cartera. Entre paréntesis, número de créditos.
+                Importes en saldo (capital más interés pendiente). Cada crédito está en un solo grupo; los cuatro suman la cartera.
               </p>
             </section>
           </>

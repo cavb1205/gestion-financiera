@@ -155,9 +155,9 @@ function ReporteCosechas({ tienda }) {
               <Tarjeta titulo="Recuperado" valor={textoPct(periodo.pct.recuperado)}
                 descripcion={`${formatMoney(periodo.recuperado)} de capital ya cobrado`}
                 ayuda="Cobros reales aplicados primero al capital, igual que el reporte de Utilidad. El recaudo de renovación no cuenta como cobro." />
-              <Tarjeta titulo="En riesgo hoy" valor={textoPct(periodo.pct.enRiesgo)} tono="text-amber-600 dark:text-amber-400"
-                descripcion={`${formatMoney(periodo.enRiesgo)} en mora o vencido`}
-                ayuda="Capital aún no recuperado de créditos activos que están en mora (mismos tramos que Evolución de la mora, sin domingos) o que ya pasaron su fecha final." />
+              <Tarjeta titulo="Con atraso hoy" valor={textoPct(periodo.pct.conAtraso)} tono="text-amber-600 dark:text-amber-400"
+                descripcion={`${formatMoney(periodo.conAtraso)} de capital que no va al día`}
+                ayuda="Capital aún no recuperado de créditos activos que van atrasados, dejaron de pagar o pasaron su fecha final: los mismos grupos del dashboard y de Cartera." />
               <Tarjeta titulo="Perdido" valor={textoPct(periodo.pct.perdido)} tono="text-rose-600 dark:text-rose-400"
                 descripcion={`${formatMoney(periodo.perdido)} · ${periodo.perdidos} créditos en pérdida`}
                 ayuda="Capital que no se recuperó de créditos declarados en pérdida, más el de créditos cerrados como pagados sin renovar ni cobrar completo (descuentos)." />
@@ -180,7 +180,7 @@ function ReporteCosechas({ tienda }) {
                       <span className="text-slate-600 dark:text-slate-300">{etiquetaMes(c.mes)}{c.enCurso && <span className="block text-xs text-slate-400">en curso</span>}</span>
                       {g.capital > 0 ? (
                         <div className="flex h-4 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="img"
-                          aria-label={`${etiquetaMes(c.mes)}: ${textoPct(g.pct.recuperado)} recuperado, ${textoPct(g.pct.enRiesgo)} en riesgo, ${textoPct(g.pct.perdido)} perdido`}>
+                          aria-label={`${etiquetaMes(c.mes)}: ${textoPct(g.pct.recuperado)} recuperado, ${textoPct(g.pct.conAtraso)} con atraso, ${textoPct(g.pct.perdido)} perdido`}>
                           {PARTES.map((p) => <div key={p.clave} className={`h-full ${p.color}`} style={{ width: `${g.pct[p.clave] ?? 0}%` }} />)}
                         </div>
                       ) : <span className="text-xs text-slate-400">Sin créditos</span>}
@@ -202,7 +202,7 @@ function ReporteCosechas({ tienda }) {
                     <tr>
                       <th className="px-4 py-3">Mes</th><th className="px-3 py-3 text-right">Prestado</th><th className="px-3 py-3 text-right">Recuperado</th>
                       <th className="px-3 py-3 text-right">Renovado</th><th className="px-3 py-3 text-right">Por cobrar al día</th>
-                      <th className="px-3 py-3 text-right">En riesgo</th><th className="px-3 py-3 text-right">Perdido</th>
+                      <th className="px-3 py-3 text-right">Con atraso</th><th className="px-3 py-3 text-right">Perdido</th>
                       <th className="px-3 py-3 text-right">Interés cobrado</th><th className="px-3 py-3 text-right">Resultado</th>
                     </tr>
                   </thead>
@@ -217,7 +217,7 @@ function ReporteCosechas({ tienda }) {
                           <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{celda(g.recuperado, g.pct.recuperado)}</td>
                           <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">{celda(g.renovado, g.pct.renovado)}</td>
                           <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-slate-600 dark:text-slate-300">{celda(g.alDia, g.pct.alDia)}</td>
-                          <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-amber-700 dark:text-amber-400">{celda(g.enRiesgo, g.pct.enRiesgo)}</td>
+                          <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-amber-700 dark:text-amber-400">{celda(g.conAtraso, g.pct.conAtraso)}</td>
                           <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums text-rose-700 dark:text-rose-400">{celda(g.perdido, g.pct.perdido)}</td>
                           <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">{g.interesCobrado ? formatMoney(g.interesCobrado) : "—"}</td>
                           <td className={`whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums ${g.resultado < 0 ? "text-rose-600 dark:text-rose-400" : ""}`}>{g.capital ? formatMoney(g.resultado) : "—"}</td>

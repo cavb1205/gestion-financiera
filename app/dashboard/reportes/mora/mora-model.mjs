@@ -1,15 +1,17 @@
 // Evolución de la mora: lee /tiendas/reportes/mora/<fecha>/t/<id>/?semanas=N (backend
-// Tiendas/reporte_mora.py). Cada foto es la cartera al cierre de una fecha, una por semana.
+// Tiendas/reporte_mora.py, versión 2). Cada foto es la cartera al cierre de una fecha, una por
+// semana, con la clasificación única de la app (la misma del dashboard, Cartera y Cosechas).
 import { parseMoney } from "../../../utils/format.js";
 
 export const OPCIONES_SEMANAS = [8, 12, 26];
-export const TRAMOS = [
-  { clave: "hasta_7", etiqueta: "Hasta 7 días", color: "bg-amber-300" },
-  { clave: "8_15", etiqueta: "8 a 15 días", color: "bg-amber-500" },
-  { clave: "16_30", etiqueta: "16 a 30 días", color: "bg-orange-600" },
-  { clave: "31_60", etiqueta: "31 a 60 días", color: "bg-rose-600" },
-  { clave: "mas_60", etiqueta: "Más de 60 días", color: "bg-rose-900" },
+// Orden de la barra: de lo sano a lo más grave. Mismos nombres y colores que el dashboard.
+export const GRUPOS = [
+  { clave: "al_dia", etiqueta: "Al día", color: "bg-emerald-500" },
+  { clave: "atrasado", etiqueta: "Van atrasados", color: "bg-amber-400" },
+  { clave: "dejo_de_pagar", etiqueta: "Dejaron de pagar", color: "bg-orange-500" },
+  { clave: "vencido", etiqueta: "Fecha final pasada", color: "bg-rose-600" },
 ];
+const CON_ATRASO = ["atrasado", "dejo_de_pagar", "vencido"];
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 const pct = (v) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -18,16 +20,19 @@ const medida = (m) => ({ creditos: Number(m?.creditos) || 0, saldo: parseMoney(m
 /** Valida que la respuesta sea de la ruta y la fecha pedidas; fotos de la más antigua a la más reciente. */
 export function leerRespuestaMora(data, hasta, tiendaId) {
   const c = data?.contexto;
-  if (data?.version !== 1 || !c || c.hasta !== hasta || Number(c.tiendaId) !== Number(tiendaId) || !Array.isArray(data.fotos)) {
+  if (data?.version !== 2 || !c || c.hasta !== hasta || Number(c.tiendaId) !== Number(tiendaId) || !Array.isArray(data.fotos)) {
     throw new Error("Respuesta incompleta del reporte de mora.");
   }
-  const fotos = data.fotos.filter((f) => FECHA.test(f?.fecha || "")).map((f) => {
-    const porClave = Object.fromEntries((f.tramos || []).map((t) => [t.clave, medida(t)]));
+  const fotos = data.fotos.filter((f) => FECHA.test(f?.fecha || "") && f.grupos).map((f) => {
+    const grupos = Object.fromEntries(GRUPOS.map((g) => [g.clave, medida(f.grupos[g.clave])]));
+    const conSaldo = CON_ATRASO.reduce((s, k) => s + grupos[k].saldo, 0);
+    const cartera = medida(f.cartera);
     return {
-      fecha: f.fecha,
-      cartera: medida(f.cartera), alDia: medida(f.al_dia), enMora: medida(f.en_mora),
-      mas30: medida(f.mas_30), vencidos: medida(f.vencidos),
-      tramos: TRAMOS.map((t) => ({ ...t, ...(porClave[t.clave] || { creditos: 0, saldo: 0, pct: null }) })),
+      fecha: f.fecha, cartera, grupos, mas30: medida(f.mas_30_sin_abonar),
+      conAtraso: {
+        creditos: CON_ATRASO.reduce((s, k) => s + grupos[k].creditos, 0), saldo: conSaldo,
+        pct: cartera.saldo ? Math.round((conSaldo / cartera.saldo) * 1000) / 10 : null,
+      },
     };
   }).sort((a, b) => a.fecha.localeCompare(b.fecha));
   if (!fotos.length) throw new Error("Respuesta incompleta del reporte de mora.");
@@ -43,7 +48,7 @@ export function resumenMora(reporte) {
 
 /** Diferencia en puntos porcentuales; null si falta alguno. */
 export function diferenciaPp(actual, anterior) {
-  return actual === null || anterior === null || anterior === undefined ? null : actual - anterior;
+  return actual === null || actual === undefined || anterior === null || anterior === undefined ? null : actual - anterior;
 }
 
 function escaparCsv(valor) {
@@ -52,12 +57,13 @@ function escaparCsv(valor) {
 }
 
 export function crearCsvMora(reporte, nombreRuta) {
-  const filas = [["Ruta", "Fecha", "Cartera (saldo)", "Créditos activos", "En mora (saldo)", "% en mora",
-    "Más de 30 días (saldo)", "% más de 30 días", ...TRAMOS.map((t) => `${t.etiqueta} (saldo)`),
-    "Vencidos con saldo (créditos)", "Vencidos (saldo)"]];
+  const filas = [["Ruta", "Fecha", "Cartera (saldo)", "Créditos activos", "% con atraso",
+    ...GRUPOS.flatMap((g) => [`${g.etiqueta} (saldo)`, `${g.etiqueta} (créditos)`]),
+    "Más de 30 días sin abonar (saldo)", "% más de 30 días sin abonar"]];
   for (const f of reporte.fotos) {
-    filas.push([nombreRuta, f.fecha, f.cartera.saldo, f.cartera.creditos, f.enMora.saldo, f.enMora.pct ?? "",
-      f.mas30.saldo, f.mas30.pct ?? "", ...f.tramos.map((t) => t.saldo), f.vencidos.creditos, f.vencidos.saldo]);
+    filas.push([nombreRuta, f.fecha, f.cartera.saldo, f.cartera.creditos, f.conAtraso.pct ?? "",
+      ...GRUPOS.flatMap((g) => [f.grupos[g.clave].saldo, f.grupos[g.clave].creditos]),
+      f.mas30.saldo, f.mas30.pct ?? ""]);
   }
   return "﻿" + filas.map((f) => f.map(escaparCsv).join(",")).join("\n");
 }

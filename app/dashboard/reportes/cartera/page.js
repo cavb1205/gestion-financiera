@@ -1,485 +1,220 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { FiDownload, FiRefreshCw, FiArrowUpRight } from "react-icons/fi";
+import { FiArrowUpRight, FiChevronRight, FiDownload, FiRefreshCw, FiSearch } from "react-icons/fi";
 import { useAuth } from "../../../context/AuthContext";
 import { apiFetch } from "../../../utils/api";
 import { formatMoney } from "../../../utils/format";
-import { getAppDateString } from "../../../utils/datetime";
-import { downloadCsv } from "../../../utils/rootReports.mjs";
+import { formatAppTime, getAppDateString } from "../../../utils/datetime";
 import LoadingSpinner from "@/app/components/LoadingSpinner";
-import {
-  buildPortfolio,
-  selectClients,
-  validatePortfolio,
-  validateAudit,
-  portfolioCsv,
-} from "./report-model.mjs";
+import { fraseCredito, leerGruposAtencion } from "../../../components/dashboard/dashboard-model.mjs";
+import { validateAudit } from "./report-model.mjs";
+import { GRUPOS_CARTERA, crearCsvCartera, filtrarCreditos, resumenCartera } from "./grupos-model.mjs";
 
-const panel =
-  "glass rounded-2xl border border-slate-200 dark:border-slate-800 p-5";
-const input =
-  "rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm w-full";
+const panel = "glass rounded-2xl border border-slate-200 dark:border-slate-800 p-5";
 const button =
   "rounded-xl border border-slate-200 dark:border-slate-700 px-3 py-2 text-sm font-semibold disabled:opacity-40 hover:bg-slate-100 dark:hover:bg-slate-800";
 
 function Help({ children }) {
   return (
     <details className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-      <summary className="cursor-pointer w-fit text-indigo-600 dark:text-indigo-400">
-        Cómo interpretarlo
-      </summary>
+      <summary className="cursor-pointer w-fit text-indigo-600 dark:text-indigo-400">Cómo interpretarlo</summary>
       <p className="mt-2 leading-relaxed max-w-2xl">{children}</p>
     </details>
   );
 }
-function Metric({ label, value, children }) {
+
+function Dato({ titulo, valor, detalle, tono = "", children }) {
   return (
     <article className={panel}>
-      <h2 className="text-xs font-semibold text-slate-500 uppercase tracking-wide">
-        {label}
-      </h2>
-      <p className="text-2xl font-bold mt-2 tabular-nums tracking-tight">
-        {value}
-      </p>
-      <Help>{children}</Help>
+      <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{titulo}</h2>
+      <p className={`mt-2 whitespace-nowrap text-2xl font-bold tabular-nums tracking-tight ${tono}`}>{valor}</p>
+      {detalle && <p className="mt-1 text-xs text-slate-500">{detalle}</p>}
+      {children}
     </article>
   );
 }
 
+// Filtros de la lista: los cuatro grupos (mismos del dashboard) y "terminan pronto" dentro de al día.
+const FILTROS = [...GRUPOS_CARTERA.map((g) => ({ clave: g.clave, etiqueta: g.etiqueta, ayuda: g.ayuda })),
+  { clave: "por_terminar", etiqueta: "Terminan pronto", ayuda: "Van al día y les quedan 3 cuotas o menos: buen momento para ofrecer renovación." }];
+const CLAVE_FRASE = { por_terminar: "por_terminar" };
+
+/**
+ * Reporte de Cartera: la foto de hoy con la clasificación única de la app (la misma del dashboard,
+ * Evolución de la mora y Cosechas). Cada número coincide con la lista que muestra.
+ */
 export default function CarteraReportPage() {
-  const {
-    selectedStore,
-    isAuthenticated,
-    loading: authLoading,
-    user,
-  } = useAuth();
+  const { selectedStore, isAuthenticated, loading: authLoading, user } = useAuth();
   const routeId = selectedStore?.tienda?.id;
+  const zona = selectedStore?.tienda?.zona_horaria;
   const isAdmin = Boolean(user?.is_staff || user?.is_superuser);
-  const [snapshot, setSnapshot] = useState(null);
+  const [estado, setEstado] = useState({ cargando: true, error: "", grupos: null, routeId: null, hora: null });
   const [auditState, setAuditState] = useState(null);
-  const [busy, setBusy] = useState(true);
-  const [error, setError] = useState("");
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("todos");
-  const [order, setOrder] = useState("prioridad");
-  const [minimum, setMinimum] = useState("");
-  const [page, setPage] = useState(1);
+  const [filtro, setFiltro] = useState("vencidos");
+  const [busqueda, setBusqueda] = useState("");
   const requestId = useRef(0);
 
-  const load = useCallback(async () => {
+  const cargar = useCallback(async () => {
     if (!isAuthenticated || !routeId) return;
     const sequence = ++requestId.current;
     const current = () => sequence === requestId.current;
-    setBusy(true);
-    setError("");
-    setSnapshot(null);
+    setEstado((e) => ({ ...e, cargando: true, error: "" }));
     setAuditState(null);
     // Este control opcional no bloquea la cartera ni transforma errores en "sin casos".
     const audit = isAdmin
       ? (async () => {
           try {
-            const res = await apiFetch(
-              `/tiendas/controles/inconsistencias/t/${routeId}/`,
-            );
-            if (!res.ok)
-              throw new Error("El control de datos no está disponible.");
+            const res = await apiFetch(`/tiendas/controles/inconsistencias/t/${routeId}/`);
+            if (!res.ok) throw new Error("El control de datos no está disponible.");
             const data = validateAudit(await res.json(), routeId);
             if (current()) setAuditState({ routeId, data });
           } catch (e) {
-            if (current())
-              setAuditState({
-                routeId,
-                error: e.message || "No se pudo consultar el control de datos.",
-              });
+            if (current()) setAuditState({ routeId, error: e.message || "No se pudo consultar el control de datos." });
           }
         })()
       : Promise.resolve();
     try {
-      const res = await apiFetch(`/ventas/activas/t/${routeId}/`);
-      if (!res.ok)
-        throw new Error(
-          "No se pudo cargar la cartera. Actualiza para intentar de nuevo.",
-        );
-      const ventas = validatePortfolio(await res.json());
-      if (current())
-        setSnapshot({
-          routeId,
-          ventas,
-          loadedAt: new Date().toLocaleTimeString("es-CL", {
-            hour: "2-digit",
-            minute: "2-digit",
-          }),
-        });
+      const res = await apiFetch(`/tiendas/dashboard/alertas/t/${routeId}/`);
+      if (!res.ok) throw new Error("No se pudo cargar la cartera. Actualiza para intentar de nuevo.");
+      const grupos = leerGruposAtencion(await res.json());
+      if (!grupos) throw new Error("No se pudo clasificar la cartera. Actualiza para intentar de nuevo.");
+      if (current()) setEstado({ cargando: false, error: "", grupos, routeId, hora: new Date() });
     } catch (e) {
-      if (current()) setError(e.message || "No se pudo cargar la cartera.");
-    } finally {
-      if (current()) setBusy(false);
+      if (current()) setEstado({ cargando: false, error: e.message || "No se pudo cargar la cartera.", grupos: null, routeId, hora: null });
     }
     await audit;
   }, [isAuthenticated, routeId, isAdmin]);
 
   useEffect(() => {
     const requests = requestId;
-    setSearch("");
-    setFilter("todos");
-    setMinimum("");
-    setPage(1);
-    load();
-    return () => {
-      requests.current++;
-    };
-  }, [load]);
-  useEffect(() => {
-    setPage(1);
-  }, [search, filter, order, minimum]);
+    void cargar();
+    return () => { requests.current++; };
+  }, [cargar]);
 
-  const valid = !busy && !error && snapshot?.routeId === routeId;
-  const model = useMemo(
-    () => buildPortfolio(snapshot?.routeId === routeId ? snapshot.ventas : []),
-    [snapshot, routeId],
-  );
-  const selected = useMemo(
-    () =>
-      selectClients(model.clients, { search, filter, order, minimum, page }),
-    [model, search, filter, order, minimum, page],
-  );
+  const grupos = estado.routeId === routeId ? estado.grupos : null;
+  const cargado = Boolean(grupos) && !estado.cargando;
+  const resumen = useMemo(() => (grupos ? resumenCartera(grupos) : null), [grupos]);
+  const lista = useMemo(() => (grupos ? filtrarCreditos(grupos, filtro, busqueda) : []), [grupos, filtro, busqueda]);
+  const filtroActual = FILTROS.find((f) => f.clave === filtro);
   const audit = auditState?.routeId === routeId ? auditState : null;
-  const s = model.summary;
-  const exportCsv = () => {
-    if (!valid || !model.rows.length) return;
-    const csv = portfolioCsv(model);
-    downloadCsv(
-      `cartera_ruta_${routeId}_${getAppDateString()}.csv`,
-      csv.headers,
-      csv.rows,
-    );
+
+  const exportar = () => {
+    if (!grupos) return;
+    const url = URL.createObjectURL(new Blob([crearCsvCartera(grupos, selectedStore.tienda.nombre)], { type: "text/csv;charset=utf-8;" }));
+    const enlace = document.createElement("a");
+    enlace.href = url;
+    enlace.download = `cartera_ruta_${routeId}_${getAppDateString(0, new Date(), zona)}.csv`;
+    enlace.click();
+    URL.revokeObjectURL(url);
   };
-  if (authLoading || !isAuthenticated || !selectedStore)
-    return <LoadingSpinner />;
+
+  if (authLoading || !isAuthenticated || !selectedStore) return <LoadingSpinner />;
 
   return (
     <div className="pb-10 space-y-5 text-slate-800 dark:text-slate-100">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold tracking-tight">
-            Análisis de cartera
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
+          <h1 className="text-xl font-bold tracking-tight">Cartera</h1>
+          <p className="mt-1 text-sm text-slate-500">
             {selectedStore.tienda.nombre} ·{" "}
-            {valid
-              ? `${model.rows.length} créditos activos · actualizado ${snapshot.loadedAt}`
-              : "Consulta de créditos activos"}
+            {cargado ? `${grupos.creditosActivos} créditos activos · actualizado ${formatAppTime(estado.hora, undefined, zona)}` : "Consulta de créditos activos"}
           </p>
         </div>
         <div className="flex gap-2">
-          <button
-            className={button}
-            onClick={load}
-            disabled={busy}
-            aria-label="Actualizar cartera"
-          >
-            <FiRefreshCw className={busy ? "animate-spin inline" : "inline"} />
+          <button className={button} onClick={() => void cargar()} disabled={estado.cargando} aria-label="Actualizar cartera">
+            <FiRefreshCw className={estado.cargando ? "inline animate-spin" : "inline"} />
           </button>
-          <button
-            className={button}
-            onClick={exportCsv}
-            disabled={!valid || !model.rows.length}
-          >
-            <FiDownload className="inline mr-2" />
-            Exportar CSV
+          <button className={button} onClick={exportar} disabled={!cargado}>
+            <FiDownload className="mr-2 inline" />Exportar CSV
           </button>
         </div>
       </header>
-      {busy || (!error && !valid) ? (
-        <div role="status" className={panel}>
-          Consultando la cartera de esta ruta…
-        </div>
-      ) : error ? (
-        <div role="alert" className={`${panel} text-rose-600`}>
-          <p>{error}</p>
-          <button className={`${button} mt-3`} onClick={load}>
-            Reintentar
-          </button>
-        </div>
-      ) : !model.rows.length ? (
-        <div className={panel}>
-          <h2 className="font-semibold">Sin cartera activa</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Esta ruta no tiene créditos activos registrados.
-          </p>
-        </div>
-      ) : (
+
+      {estado.cargando && !grupos ? (
+        <div role="status" className={panel}>Consultando la cartera de esta ruta…</div>
+      ) : estado.error ? (
+        <div role="alert" className={`${panel} text-rose-600`}>{estado.error}</div>
+      ) : grupos && grupos.creditosActivos === 0 ? (
+        <div className={panel}><h2 className="font-semibold">Sin cartera activa</h2><p className="mt-1 text-sm text-slate-500">Esta ruta no tiene créditos con saldo.</p></div>
+      ) : grupos && (
         <>
-          <section
-            aria-label="Resumen de cartera"
-            className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3"
-          >
-            <Metric
-              label="Saldo pendiente total"
-              value={formatMoney(s.balance)}
-            >
-              Capital e intereses pendientes de todos los créditos activos. No
-              es dinero disponible en caja ni utilidad.
-            </Metric>
-            <Metric
-              label="Capital por recuperar"
-              value={formatMoney(s.capital)}
-            >
-              Capital aún no recuperado en toda la cartera, incluidos créditos
-              sin alertas. El indicador aplica primero los abonos al capital; no
-              representa pérdidas ni utilidad contable.
-            </Metric>
-            <Metric
-              label="Saldo de créditos con atraso"
-              value={formatMoney(s.flaggedBalance)}
-            >
-              Saldo completo de {s.flagged} créditos señalados por atraso o
-              seguimiento sin abono. Incluye cuotas futuras: no es el importe
-              que deben pagar hoy. En créditos diarios el seguimiento usa
-              jornadas registradas y días sin abono.
-            </Metric>
-            <Metric label="Clientes por atender" value={model.clients.length}>
-              Personas con créditos que requieren cobranza o seguimiento,
-              contadas una sola vez aunque tengan varios préstamos. No implica
-              que deban declararse como pérdida.
-            </Metric>
+          <section aria-label="Resumen de cartera" className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Dato titulo="Por cobrar" valor={formatMoney(resumen.saldo)} detalle={`${resumen.creditos} créditos · capital + interés pendiente`} />
+            <Dato titulo="Capital por recuperar" valor={formatMoney(resumen.capital)} detalle="Lo prestado que todavía no vuelve (sin intereses)">
+              <Help>Cada abono paga primero el capital y después el interés, igual que el reporte de Utilidad.</Help>
+            </Dato>
+            <Dato titulo="Con atraso" valor={`${resumen.conAtraso.creditos} de ${resumen.creditos}`} tono={resumen.conAtraso.creditos ? "text-amber-600 dark:text-amber-400" : ""}
+              detalle={`Deben ${formatMoney(resumen.conAtraso.saldo)} · fecha final pasada, dejaron de pagar o van atrasados`} />
+            <Dato titulo="Terminan pronto" valor={grupos.por_terminar.creditos} tono="text-sky-600 dark:text-sky-400"
+              detalle="Van al día y les quedan 3 cuotas o menos: buen momento para ofrecer renovación" />
           </section>
-          <section className={panel} aria-label="Niveles de seguimiento">
-            <div className="flex flex-wrap justify-between gap-3">
-              <div>
-                <h2 className="font-bold">Dónde concentrar la revisión</h2>
-                <p className="text-sm text-slate-500 mt-1">
-                  Cada crédito con atraso aparece en un solo nivel.
-                </p>
-              </div>
-              <p className="text-sm">
-                Importe atrasado calculado{" "}
-                <strong className="block text-lg tabular-nums">
-                  {formatMoney(s.arrears)}
-                </strong>
-              </p>
+
+          <section className={panel} aria-label="Composición de la cartera">
+            <h2 className="font-bold">Cómo está la cartera</h2>
+            <p className="mt-1 text-sm text-slate-500">Porcentaje del saldo por cobrar. Mismos grupos que el dashboard y Evolución de la mora.</p>
+            <div className="mt-3 flex h-3 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="img"
+              aria-label={GRUPOS_CARTERA.map((g) => `${g.etiqueta} ${resumen.pct[g.clave].toFixed(0)}%`).join(", ")}>
+              {[...GRUPOS_CARTERA].reverse().map((g) => <div key={g.clave} className={`h-full ${g.color}`} style={{ width: `${resumen.pct[g.clave]}%` }} />)}
             </div>
-            <Help>
-              El importe atrasado usa vencimientos contractuales en créditos
-              semanales o mensuales con calendario. En diarios es una estimación
-              por jornadas registradas, no el saldo completo ni el total a
-              cobrar del día de Liquidar. Un cliente puede necesitar seguimiento
-              aun con importe calculado cero. Los niveles consideran la
-              modalidad; riesgo crítico no equivale a pérdida y requiere
-              revisión individual.
-            </Help>
-            <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3 mt-4">
-              {model.groups.map((g) => (
-                <Link
-                  key={g.level}
-                  href={`/dashboard/ventas?filtro=riesgo_${g.level}`}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 p-3 hover:border-indigo-400"
-                >
-                  <span
-                    className={`text-sm font-semibold ${g.level === 3 ? "text-rose-600" : g.level === 2 ? "text-orange-600" : "text-slate-600 dark:text-slate-300"}`}
-                  >
-                    {g.label} <FiArrowUpRight className="inline" />
-                  </span>
-                  <p className="text-xl font-bold mt-1">
-                    {g.count}{" "}
-                    <span className="text-xs font-normal text-slate-500">
-                      créditos
-                    </span>
-                  </p>
-                  <p className="text-sm tabular-nums mt-1">
-                    {formatMoney(g.balance)} de saldo
-                  </p>
-                </Link>
+            <ul className="mt-3 grid grid-cols-2 gap-3 text-sm lg:grid-cols-4">
+              {GRUPOS_CARTERA.map((g) => (
+                <li key={g.clave}>
+                  <button type="button" onClick={() => setFiltro(g.clave)} className="w-full rounded-xl p-2 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <span className="flex items-center gap-1.5 text-slate-500"><span className={`h-2.5 w-2.5 shrink-0 rounded-full ${g.color}`} />{g.etiqueta}</span>
+                    <span className="block font-bold tabular-nums">{resumen.pct[g.clave].toFixed(0)}% · {grupos[g.clave].creditos} {grupos[g.clave].creditos === 1 ? "crédito" : "créditos"}</span>
+                    <span className="block text-xs tabular-nums text-slate-500">{formatMoney(grupos[g.clave].saldo)}</span>
+                  </button>
+                </li>
               ))}
-            </div>
+            </ul>
           </section>
-          <section className={panel} aria-label="Clientes por atender">
-            <h2 className="font-bold">Clientes por atender</h2>
-            <Help>
-              Saldo total y capital incluyen todos los créditos activos del
-              cliente en esta ruta. El saldo señalado incluye solo sus créditos
-              con alerta de atraso. Los días sin abono son seguimiento, no días
-              contractuales de mora. Un abono pequeño no elimina el importe de
-              cuotas vencidas del calendario.
-            </Help>
-            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3 my-4">
-              <label className="text-xs text-slate-500">
-                Buscar cliente
-                <input
-                  className={`${input} mt-1`}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Nombre o identificación"
-                />
-              </label>
-              <label className="text-xs text-slate-500">
-                Mostrar
-                <select
-                  className={`${input} mt-1`}
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                >
-                  <option value="todos">Todos por atender</option>
-                  <option value="urgente">Urgentes o críticos</option>
-                  <option value="critico">Riesgo crítico</option>
-                  <option value="atraso">Con importe atrasado</option>
-                  <option value="seguimiento">
-                    Seguimiento sin importe calculado
-                  </option>
-                </select>
-              </label>
-              <label className="text-xs text-slate-500">
-                Ordenar por
-                <select
-                  className={`${input} mt-1`}
-                  value={order}
-                  onChange={(e) => setOrder(e.target.value)}
-                >
-                  <option value="prioridad">Prioridad de cobranza</option>
-                  <option value="capital">Capital por recuperar</option>
-                  <option value="saldo">Saldo total</option>
-                </select>
-              </label>
-              <label className="text-xs text-slate-500">
-                Capital mínimo
-                <input
-                  type="number"
-                  min="0"
-                  className={`${input} mt-1`}
-                  value={minimum}
-                  onChange={(e) => setMinimum(e.target.value)}
-                  placeholder="Sin mínimo"
-                />
-              </label>
+
+          <section className={panel} aria-label="Créditos por grupo">
+            <div className="flex flex-wrap gap-2" role="tablist" aria-label="Grupo">
+              {FILTROS.map((f) => {
+                const n = f.clave === "por_terminar" ? grupos.por_terminar.creditos : grupos[f.clave].creditos;
+                return (
+                  <button key={f.clave} type="button" role="tab" aria-selected={filtro === f.clave} onClick={() => setFiltro(f.clave)}
+                    className={`rounded-xl px-3 py-1.5 text-sm font-medium ${filtro === f.clave ? "bg-indigo-600 text-white" : "border border-slate-200 text-slate-600 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300"}`}>
+                    {f.etiqueta} <span className="tabular-nums opacity-80">{n}</span>
+                  </button>
+                );
+              })}
             </div>
-            <p className="text-xs text-slate-500 mb-3">
-              {selected.count} de {model.clients.length} clientes · los filtros
-              no cambian el resumen de la ruta.
-            </p>
-            <div className="space-y-3">
-              {selected.items.map((c) => (
-                <article
-                  key={c.id}
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 p-4"
-                >
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <div>
-                      <Link
-                        href={`/dashboard/ventas?cliente=${encodeURIComponent(c.id)}`}
-                        className="font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
-                      >
-                        {c.name} <FiArrowUpRight className="inline" />
-                      </Link>
-                      <p className="text-xs text-slate-500 mt-1">
-                        {c.identification || "Sin identificación"} · {c.credits}{" "}
-                        créditos activos · {c.flagged} señalados
-                      </p>
-                    </div>
-                    <span className="text-xs text-slate-500">{c.reason}</span>
-                  </div>
-                  <dl className="grid grid-cols-2 xl:grid-cols-4 gap-3 mt-3 text-sm">
-                    {[
-                      ["Saldo total", c.balance],
-                      ["Capital por recuperar", c.capital],
-                      ["Saldo señalado", c.flaggedBalance],
-                      ["Importe atrasado calculado", c.arrears],
-                    ].map(([label, amount]) => (
-                      <div key={label}>
-                        <dt className="text-xs text-slate-500">{label}</dt>
-                        <dd className="font-semibold tabular-nums mt-1">
-                          {formatMoney(amount)}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                  <p className="text-xs text-slate-500 mt-3">
-                    {c.daysLate !== null
-                      ? `${c.daysLate} días de mora de calendario${c.hasDaily ? " · también tiene créditos sin calendario" : ""} · `
-                      : ""}
-                    {c.daysWithoutPayment} jornadas completas sin abono.
-                    {c.flagged > 0 && c.arrears === 0
-                      ? " Requiere seguimiento; no hay importe atrasado calculado."
-                      : ""}
-                    {c.candidate
-                      ? " Revisar recuperación antes de decidir una pérdida."
-                      : ""}
-                  </p>
-                </article>
-              ))}
+            <p className="mt-3 text-sm text-slate-500">{filtroActual?.ayuda}</p>
+            <div className="relative mt-3 max-w-md">
+              <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden="true" />
+              <input type="search" value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Buscar cliente o número de crédito"
+                aria-label="Buscar en la cartera" className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-sm dark:border-slate-700 dark:bg-slate-900" />
             </div>
-            {!selected.count && (
-              <p className="text-sm text-slate-500 py-5">
-                No hay clientes que coincidan con estos filtros.
-              </p>
-            )}
-            <nav
-              aria-label="Paginación de clientes"
-              className="flex items-center justify-between gap-2 mt-4 text-sm"
-            >
-              <button
-                className={button}
-                disabled={selected.current <= 1}
-                onClick={() => setPage(selected.current - 1)}
-              >
-                Anterior
-              </button>
-              <span>
-                Página {selected.current} de {selected.pages}
-              </span>
-              <button
-                className={button}
-                disabled={selected.current >= selected.pages}
-                onClick={() => setPage(selected.current + 1)}
-              >
-                Siguiente
-              </button>
-            </nav>
-          </section>
-          <details className={panel}>
-            <summary className="font-semibold cursor-pointer">
-              Información adicional de la cartera
-            </summary>
-            <div className="grid md:grid-cols-2 gap-5 mt-4">
-              {[
-                ["Por estado", model.statuses, "filtro"],
-                ["Por modalidad", model.terms, "plazo"],
-              ].map(([title, groups, param]) => (
-                <div key={title}>
-                  <h3 className="text-sm font-semibold mb-2">{title}</h3>
-                  {groups.map((g) => (
-                    <Link
-                      className="flex justify-between py-2 text-sm border-b border-slate-100 dark:border-slate-800 hover:text-indigo-600"
-                      key={g.label}
-                      href={`/dashboard/ventas?${param}=${encodeURIComponent(g.label)}`}
-                    >
-                      <span>
-                        {g.label} · {g.count}
+            {lista.length === 0 ? (
+              <p className="mt-6 text-sm text-slate-400">{busqueda ? "Ningún crédito coincide con la búsqueda." : "No hay créditos en este grupo."}</p>
+            ) : (
+              <ul className="mt-3 divide-y divide-slate-100 dark:divide-slate-800">
+                {lista.map((i) => (
+                  <li key={i.venta_id}>
+                    <Link href={`/dashboard/ventas/${i.venta_id}`} className="flex items-center gap-3 py-3 hover:text-indigo-600">
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium capitalize">{i.cliente}</span>
+                        <span className="block text-xs text-slate-500">{fraseCredito(CLAVE_FRASE[filtro] || filtro, i, formatMoney)}</span>
                       </span>
-                      <span>{formatMoney(g.balance)}</span>
+                      <span className="shrink-0 text-right">
+                        <span className="block whitespace-nowrap font-semibold tabular-nums">{formatMoney(i.saldo)}</span>
+                        <span className="block whitespace-nowrap text-[11px] text-slate-500">capital {formatMoney(i.capital_pendiente)}</span>
+                      </span>
+                      <FiChevronRight className="shrink-0 text-slate-300" aria-hidden="true" />
                     </Link>
-                  ))}
-                </div>
-              ))}
-            </div>
-            <p className="text-sm mt-4">
-              Sin primer abono: {s.noFirst} créditos; {s.noFirstFlagged}{" "}
-              requieren seguimiento.
-            </p>
-            <p className="text-sm mt-2">
-              Avance de pago de créditos activos:{" "}
-              {s.total > 0 ? ((100 * s.paid) / s.total).toFixed(1) : "0"}%.
-            </p>
-            <Help>
-              Este avance solo considera créditos que siguen activos. No mide la
-              recuperación del mes, no incluye créditos ya pagados y no es un
-              indicador de utilidad.
-            </Help>
-          </details>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-3 text-xs text-slate-400">Primer número: lo que debe (capital + interés). Debajo: el capital que falta recuperar.</p>
+          </section>
         </>
       )}
-      {isAdmin && valid && (
+      {isAdmin && cargado && (
         <section className={panel} aria-label="Control de datos de la ruta">
           <h2 className="font-bold">Control de datos de la ruta</h2>
           <Help>
