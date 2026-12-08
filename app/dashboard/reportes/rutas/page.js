@@ -87,7 +87,7 @@ function TarjetaRuta({ ruta, actual, abriendo, onAbrir }) {
           <span className="tabular-nums">{formatMoney(r.prestado4)}</span>
           <span className="text-xs text-slate-500"> · antes {formatMoney(r.prestado4Anterior)}</span>
         </Dato>
-        <Dato etiqueta="Caja">
+        <Dato etiqueta="Caja al cierre">
           {r.caja === null ? <span className="text-slate-400">sin registro de caja</span> : (
             <>
               <span className={`tabular-nums ${r.caja < 0 ? "font-semibold text-rose-600 dark:text-rose-400" : ""}`}>{formatMoney(r.caja)}</span>

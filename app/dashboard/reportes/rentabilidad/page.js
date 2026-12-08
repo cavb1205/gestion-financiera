@@ -78,7 +78,7 @@ function CuadreCaja({ caja }) {
     <section aria-label="Caja de las últimas 4 semanas" className="mb-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="glass min-w-0 rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
         <h2 className="font-semibold text-slate-900 dark:text-white">Caja de las últimas 4 semanas</h2>
-        <p className="mt-1 text-sm text-slate-500">De dónde entró y a dónde salió la plata, según el registro de caja de la ruta.</p>
+        <p className="mt-1 text-sm text-slate-500">De dónde entró y a dónde salió la plata. Cada cobro, préstamo, gasto, retiro y aporte cuenta en su fecha, aunque se haya registrado días después.</p>
         <dl className="mt-4 text-sm">
           <div className="flex justify-between gap-3 border-b border-slate-100 pb-2 dark:border-slate-800">
             <dt className="font-medium text-slate-700 dark:text-slate-200">Caja al inicio del {fechaCorta(caja.parcial && caja.historialDesde ? caja.historialDesde : caja.desde)}</dt>
@@ -99,13 +99,13 @@ function CuadreCaja({ caja }) {
         </dl>
         <p className={`mt-3 flex items-start gap-2 text-sm ${caja.cuadra ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"}`}>
           {caja.cuadra ? <FiCheckCircle className="mt-0.5 shrink-0" aria-hidden="true" /> : <FiAlertCircle className="mt-0.5 shrink-0" aria-hidden="true" />}
-          {caja.cuadra ? "Cuadra: el inicio más las entradas y menos las salidas da exactamente la caja final."
-            : `No cuadra: hay una diferencia de ${formatMoney(caja.diferencia)} en el registro de caja. Revisa el historial en Cierre de Caja.`}
+          {caja.cuadra ? "Cuadra: la caja de la ruta coincide con su registro de caja."
+            : `No cuadra: la caja de la ruta difiere en ${formatMoney(caja.diferencia)} de su registro de caja. Revisa el historial en Cierre de Caja.`}
         </p>
         {caja.correcciones.movimientos > 0 && (
           <p className="mt-2 text-sm text-slate-500">
-            Incluye {caja.correcciones.movimientos} {caja.correcciones.movimientos === 1 ? "corrección o reversa" : "correcciones o reversas"} de
-            registros, con un efecto neto de {formatMoney(caja.correcciones.neto)} en la caja.
+            En el período se hicieron {caja.correcciones.movimientos} {caja.correcciones.movimientos === 1 ? "corrección o reversa" : "correcciones o reversas"} de
+            registros (efecto neto {formatMoney(caja.correcciones.neto)}); las cifras ya muestran los importes corregidos.
           </p>
         )}
         {caja.parcial && caja.historialDesde && (
@@ -114,7 +114,7 @@ function CuadreCaja({ caja }) {
           </p>
         )}
         <p className="mt-3 text-xs text-slate-500">
-          Cuenta el día en que la plata entró o salió de la caja. Puede diferir un poco del «Flujo de caja» de la tabla, que usa la fecha de cada registro.
+          La caja al cierre de un día es la caja actual menos lo registrado con fecha posterior, igual que en los cierres de fechas anteriores. Por eso un cobro de ayer registrado hoy ya aparece en la caja de ayer.
         </p>
       </div>
       <Tarjeta titulo="Caja ociosa" valor={negativa ? "Caja en negativo" : o.diasAlFinal === null ? "—" : `${dias(o.diasAlFinal)} de cobro`}
