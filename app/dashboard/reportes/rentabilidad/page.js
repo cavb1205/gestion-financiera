@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { FiAlertCircle, FiArrowDown, FiArrowUp, FiCheckCircle, FiDownload, FiInfo, FiMinus, FiRefreshCw, FiTrendingUp } from "react-icons/fi";
 import { useAuth } from "../../../context/AuthContext";
 import { apiFetch } from "../../../utils/api";
@@ -9,7 +10,8 @@ import { getAppDateString, shiftAppDate } from "../../../utils/datetime";
 import LoadingSpinner from "@/app/components/LoadingSpinner";
 import { IndicatorHelp } from "../utilidad/_components/ReportMetric";
 import {
-  FILAS, crearCsvRentabilidad, leerRespuestaRentabilidad, lineasCuadre, retirosSobreUtilidad, variacion,
+  FILAS, SEMANAS, crearCsvRentabilidad, leerRespuestaRentabilidad, leerSemanas, lineasCuadre, retirosSobreUtilidad,
+  tendenciaCapital, variacion,
 } from "./rentabilidad-model.mjs";
 
 const fechaCorta = (fecha) => formatDate(fecha, { day: "numeric", month: "short" });
@@ -126,17 +128,31 @@ function CuadreCaja({ caja }) {
 }
 
 export default function ReporteRentabilidadPage() {
+  return (
+    <Suspense fallback={<LoadingSpinner />}>
+      <ReporteRentabilidadRuta />
+    </Suspense>
+  );
+}
+
+function ReporteRentabilidadRuta() {
   const { selectedStore, isAuthenticated, loading: authLoading } = useAuth();
+  const params = useSearchParams();
   if (authLoading || !isAuthenticated || !selectedStore) return <LoadingSpinner />;
   // La key reinicia el reporte al cambiar de ruta: no quedan datos ni respuestas de la anterior.
   const tienda = selectedStore.tienda;
-  return <ReporteRentabilidad key={`${tienda.id}-${tienda.zona_horaria || ""}`} tienda={tienda} />;
+  // ?semanas=12&generar=1 (desde «Todas mis rutas»): abre el reporte ya generado con ese período.
+  return (
+    <ReporteRentabilidad key={`${tienda.id}-${tienda.zona_horaria || ""}`} tienda={tienda}
+      semanasIniciales={leerSemanas(params.get("semanas"))} generarAlAbrir={params.get("generar") === "1"} />
+  );
 }
 
-function ReporteRentabilidad({ tienda }) {
+function ReporteRentabilidad({ tienda, semanasIniciales, generarAlAbrir }) {
   const tiendaId = tienda.id;
   const zonaHoraria = tienda.zona_horaria;
   const [hasta, setHasta] = useState(() => getAppDateString(-1, new Date(), zonaHoraria));
+  const [semanas, setSemanas] = useState(semanasIniciales);
   const [reporte, setReporte] = useState(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
@@ -144,6 +160,12 @@ function ReporteRentabilidad({ tienda }) {
 
   // Al desmontar, las respuestas pendientes se ignoran.
   useEffect(() => () => { solicitudRef.current += 1; }, []);
+
+  useEffect(() => {
+    if (generarAlAbrir) generar();
+    // Solo al abrir la página.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   async function generar(event) {
     event?.preventDefault();
@@ -158,7 +180,7 @@ function ReporteRentabilidad({ tienda }) {
     setError("");
     setReporte(null);
     try {
-      const res = await apiFetch(`/tiendas/reportes/rentabilidad/${hasta}/t/${tiendaId}/`);
+      const res = await apiFetch(`/tiendas/reportes/rentabilidad/${hasta}/t/${tiendaId}/?semanas=${semanas}`);
       if (res.status === 401 || res.status === 403) throw new Error("No tienes acceso al reporte de esta ruta.");
       if (!res.ok) {
         const data = await res.json().catch(() => null);
@@ -186,7 +208,8 @@ function ReporteRentabilidad({ tienda }) {
   const hoy = getAppDateString(0, new Date(), zonaHoraria);
   const a = reporte?.actual;
   const p = reporte?.anterior;
-  const fechaModificada = reporte && reporte.hasta !== hasta;
+  const fechaModificada = reporte && (reporte.hasta !== hasta || reporte.semanas !== semanas);
+  const capital = reporte ? tendenciaCapital(reporte.serie) : null;
   const exceso = reporte ? retirosSobreUtilidad(a) : null;
   const maximo = reporte ? Math.max(1, ...reporte.serie.map((s) => Math.abs(s.utilidad))) : 1;
   const colorRent = (v) => (v === null ? "text-slate-400" : v < 0 ? "text-rose-600 dark:text-rose-400" : "text-indigo-700 dark:text-indigo-300");
@@ -220,13 +243,19 @@ function ReporteRentabilidad({ tienda }) {
             <label htmlFor="rentabilidad-hasta" className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">Hasta (incluido)</label>
             <input id="rentabilidad-hasta" type="date" required max={hoy} value={hasta} onChange={(e) => setHasta(e.target.value)} className="w-full min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 focus:outline-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
           </div>
+          <div className="sm:w-44">
+            <label htmlFor="rentabilidad-semanas" className="mb-2 block text-sm font-medium text-slate-700 dark:text-slate-300">Semana por semana</label>
+            <select id="rentabilidad-semanas" value={semanas} onChange={(e) => setSemanas(leerSemanas(e.target.value))} className="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 focus:outline-indigo-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+              {SEMANAS.map((n) => <option key={n} value={n}>{n === 26 ? "26 semanas (6 meses)" : n === 12 ? "12 semanas (3 meses)" : "8 semanas"}</option>)}
+            </select>
+          </div>
           <button type="submit" disabled={cargando} className="rounded-xl bg-indigo-600 px-6 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">{cargando ? "Consultando…" : "Generar reporte"}</button>
         </div>
         <div className="mt-3 flex flex-wrap gap-2 text-sm">
           {[["Ayer", -1], ["Hoy", 0]].map(([texto, offset]) => (
             <button key={texto} type="button" onClick={() => setHasta(shiftAppDate(hoy, offset))} className="rounded-lg border border-slate-200 px-3 py-1.5 text-slate-600 hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-700 dark:text-slate-300">{texto}</button>
           ))}
-          <span className="self-center text-slate-400">Se analizan las 8 semanas que terminan en esa fecha.</span>
+          <span className="self-center text-slate-400">Las cifras principales comparan las últimas 4 semanas con las 4 anteriores; la lista semanal cubre el período elegido.</span>
         </div>
       </form>
 
@@ -235,7 +264,7 @@ function ReporteRentabilidad({ tienda }) {
           <FiAlertCircle className="mt-0.5 shrink-0" aria-hidden="true" />{error}
         </p>
       )}
-      {fechaModificada && <p role="status" className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">Cambiaste la fecha. El reporte sigue mostrando la anterior hasta que pulses Generar reporte.</p>}
+      {fechaModificada && <p role="status" className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">Cambiaste la fecha o el período. El reporte sigue mostrando el anterior hasta que pulses Generar reporte.</p>}
 
       <div aria-live="polite" aria-busy={cargando}>
         {cargando ? (
@@ -286,8 +315,15 @@ function ReporteRentabilidad({ tienda }) {
             )}
 
             <section className="glass mb-6 rounded-2xl border border-slate-200 p-5 dark:border-slate-800">
-              <h2 className="font-semibold text-slate-900 dark:text-white">Utilidad operativa por semana</h2>
-              <p className="mt-1 text-sm text-slate-500">Cada semana termina en la fecha indicada. Intereses cobrados menos gastos de operación.</p>
+              <h2 className="font-semibold text-slate-900 dark:text-white">Utilidad operativa por semana ({reporte.semanas} semanas)</h2>
+              <p className="mt-1 text-sm text-slate-500">Cada semana termina en la fecha indicada. Intereses cobrados menos gastos de operación, y el capital que quedó en la calle al cierre.</p>
+              {capital && (
+                <p className={`mt-3 rounded-xl border p-3 text-sm ${capital.cambioPct !== null && capital.cambioPct <= -10 ? "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300" : "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300"}`}>
+                  Capital en la calle: {formatMoney(capital.inicio)} al {fechaCorta(capital.desde)} → <strong>{formatMoney(capital.fin)}</strong> al {fechaCorta(capital.hasta)}
+                  {capital.cambioPct !== null && ` (${capital.cambioPct > 0 ? "+" : ""}${capital.cambioPct.toFixed(1)}%)`}.
+                  {capital.cambioPct !== null && capital.cambioPct <= -10 && " La ruta tiene menos plata prestada que antes: con menos capital trabajando, cobra menos interés."}
+                </p>
+              )}
               <ul className="mt-4 space-y-3">
                 {reporte.serie.map((s) => (
                   <li key={s.hasta} className="grid grid-cols-[5.5rem_1fr] items-center gap-3 text-sm sm:grid-cols-[7rem_1fr_16rem]">
@@ -300,6 +336,7 @@ function ReporteRentabilidad({ tienda }) {
                     </div>
                     <span className="col-span-2 text-xs text-slate-500 sm:col-span-1 sm:text-right">
                       Intereses {formatMoney(s.interes)} · gastos {formatMoney(s.gastos)}{s.extraordinarios ? ` · extraord. ${formatMoney(s.extraordinarios)}` : ""}
+                      {s.capital !== null && <span className="block text-slate-400">En la calle {formatMoney(s.capital)}</span>}
                     </span>
                   </li>
                 ))}
