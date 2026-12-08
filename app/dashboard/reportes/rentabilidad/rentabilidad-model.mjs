@@ -3,6 +3,9 @@
 import { parseMoney } from "../../../utils/format.js";
 
 const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+/** Largo de la serie semanal que acepta el backend (?semanas=). */
+export const SEMANAS = [8, 12, 26];
+export const leerSemanas = (valor) => (SEMANAS.includes(Number(valor)) ? Number(valor) : 8);
 const DINERO_PERIODO = ["cobrado", "interes_cobrado", "capital_recuperado", "gastos_operacion", "gastos_extraordinarios",
   "ajustes_caja_como_gasto", "perdidas_declaradas", "utilidad_operativa", "utilidad_neta", "retiros", "aportes",
   "prestado_nuevo", "flujo_caja"];
@@ -81,13 +84,15 @@ export function leerRespuestaRentabilidad(data, hasta, tiendaId) {
     throw new Error("Respuesta incompleta del reporte de rentabilidad.");
   }
   return {
-    tiendaId: Number(tiendaId), hasta, desde: c.desde, hoy: c.hoy,
+    tiendaId: Number(tiendaId), hasta, desde: c.desde, hoy: c.hoy, semanas: leerSemanas(c.semanas),
     actual: periodo(data.ultimas_4_semanas),
     anterior: periodo(data.cuatro_semanas_anteriores),
     // De la semana más antigua a la más reciente, para dibujarla de izquierda a derecha.
     serie: data.serie.filter((s) => FECHA.test(s?.hasta || "")).map((s) => ({
       hasta: s.hasta, interes: parseMoney(s.interes_cobrado), gastos: parseMoney(s.gastos_operacion),
       extraordinarios: parseMoney(s.gastos_extraordinarios), utilidad: parseMoney(s.utilidad_operativa),
+      // Capital en la calle al cierre de la semana (null en respuestas anteriores al campo).
+      capital: s.capital_en_cartera === undefined || s.capital_en_cartera === null ? null : parseMoney(s.capital_en_cartera),
     })).sort((a, b) => a.hasta.localeCompare(b.hasta)),
     capital: {
       enCartera: parseMoney(data.capital.en_cartera), caja: parseMoney(data.capital.caja),
@@ -105,6 +110,14 @@ export function leerRespuestaRentabilidad(data, hasta, tiendaId) {
     gastosPorTipo: (data.gastos_operacion_por_tipo || []).map((g) => ({ tipo: g.tipo || "Sin categoría", valor: parseMoney(g.valor) })),
     caja: leerCaja(data.caja),
   };
+}
+
+/** Capital en la calle de la primera a la última semana de la serie (null sin datos). */
+export function tendenciaCapital(serie) {
+  const conCapital = serie.filter((s) => s.capital !== null);
+  if (conCapital.length < 2) return null;
+  const inicio = conCapital[0], fin = conCapital[conCapital.length - 1];
+  return { desde: inicio.hasta, hasta: fin.hasta, inicio: inicio.capital, fin: fin.capital, cambioPct: variacion(fin.capital, inicio.capital) };
 }
 
 export function variacion(actual, anterior) {
@@ -135,8 +148,8 @@ export function crearCsvRentabilidad(reporte, nombreRuta) {
     ["Rentabilidad neta mensual %", reporte.rentabilidad.neta ?? ""],
     ["Capital en cartera", reporte.capital.enCartera], ["Caja", reporte.capital.caja],
     ["Capital invertido", reporte.capital.invertido], ["Cambio del capital en cartera en 4 semanas %", reporte.capital.cambioPct ?? ""],
-    [], ["Semana hasta", "Intereses cobrados", "Gastos de operación", "Gastos extraordinarios", "Utilidad operativa"]);
-  for (const s of reporte.serie) filas.push([s.hasta, s.interes, s.gastos, s.extraordinarios, s.utilidad]);
+    [], ["Semana hasta", "Intereses cobrados", "Gastos de operación", "Gastos extraordinarios", "Utilidad operativa", "Capital en la calle al cierre"]);
+  for (const s of reporte.serie) filas.push([s.hasta, s.interes, s.gastos, s.extraordinarios, s.utilidad, s.capital ?? ""]);
   const caja = reporte.caja;
   if (caja && !caja.sinHistorial) {
     filas.push([], ["Cuadre de caja", `${caja.desde} a ${caja.hasta}`], ["Caja al inicio", caja.inicial]);

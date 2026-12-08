@@ -18,6 +18,7 @@ import {
   FiCheckCircle,
   FiTrendingUp,
   FiPieChart,
+  FiGrid,
   FiDollarSign as FiDollar,
   FiUsers,
   FiPackage,
@@ -62,6 +63,7 @@ const PAGE_TITLES = [
   ["/dashboard/admin/planes", "Planes y precios"],
   ["/dashboard/admin/rutas", "Administrar rutas"],
   ["/dashboard/admin", "Administración"],
+  ["/dashboard/reportes/rutas", "Todas mis rutas"],
   ["/dashboard/reportes/utilidad", "Reporte de utilidad"],
   ["/dashboard/reportes/cartera", "Reporte de cartera"],
   ["/dashboard/reportes/gastos", "Reporte de gastos"],
@@ -117,6 +119,7 @@ const allMenuItems = [
   {
     label: 'Reportes', icon: FiBarChart2, adminOnly: true, submenu: [
       // `grupo` agrupa el submenú por la pregunta que responde cada reporte.
+      { path: '/dashboard/reportes/rutas', label: 'Todas mis rutas', icon: FiGrid, grupo: 'Resultados' },
       { path: '/dashboard/reportes/utilidad', label: 'Utilidad', icon: FiPieChart, grupo: 'Resultados' },
       { path: '/dashboard/reportes/rentabilidad', label: 'Rentabilidad', icon: FiTrendingUp, grupo: 'Resultados' },
       { path: '/dashboard/reportes/comparativo', label: 'Comparativo', icon: FiBarChart2, grupo: 'Resultados' },

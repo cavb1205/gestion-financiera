@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  crearCsvRentabilidad, leerRespuestaRentabilidad, lineasCuadre, retirosSobreUtilidad, variacion,
+  crearCsvRentabilidad, leerRespuestaRentabilidad, leerSemanas, lineasCuadre, retirosSobreUtilidad, tendenciaCapital, variacion,
 } from "./rentabilidad-model.mjs";
 
 const periodo = (x = {}) => ({
@@ -105,4 +105,18 @@ test("el CSV incluye el cuadre de caja", () => {
   assert.match(csv, /"Créditos nuevos desembolsados","-22450000"/);
   assert.match(csv, /"Cuadra con el registro de caja","Sí"/);
   assert.match(csv, /"Días de cobro en caja al final","2.4"/);
+});
+
+test("serie de 12 o 26 semanas con el capital en la calle de cada semana", () => {
+  const conCapital = serie(3).map((s, k) => ({ ...s, capital_en_cartera: [9000000, 9500000, 10000000][k] }));
+  const r = leerRespuestaRentabilidad(respuesta({ contexto: { ...respuesta().contexto, semanas: 12 }, serie: conCapital }), "2026-11-30", 4);
+  assert.equal(r.semanas, 12);
+  assert.deepEqual(r.serie.map((s) => s.capital), [10000000, 9500000, 9000000]);
+  assert.deepEqual(tendenciaCapital(r.serie), { desde: "2026-11-16", hasta: "2026-11-30", inicio: 10000000, fin: 9000000, cambioPct: -10 });
+  assert.match(crearCsvRentabilidad(r, "Ruta X"), /"2026-11-30","300000","75000","0","225000","9000000"/);
+  // Respuestas sin el campo nuevo: sin tendencia, y semanas fuera de lo permitido vuelven a 8.
+  const vieja = leerRespuestaRentabilidad(respuesta({ contexto: { ...respuesta().contexto, semanas: 9 } }), "2026-11-30", 4);
+  assert.equal(vieja.semanas, 8);
+  assert.equal(tendenciaCapital(vieja.serie), null);
+  assert.deepEqual([leerSemanas("26"), leerSemanas(null), leerSemanas("abc")], [26, 8, 8]);
 });
