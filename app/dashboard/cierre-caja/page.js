@@ -32,6 +32,8 @@ import { formatMoney } from "../../utils/format";
 import { formatAppDate, formatAppDateTime, getAppDateString } from "../../utils/datetime";
 import { apiFetch, getApiError } from "../../utils/api";
 import Pagination from "../../components/Pagination";
+import SinRegistroAviso from "../../components/SinRegistroAviso";
+import Link from "next/link";
 import { interpretarResumenCierre, mensajeErrorCierre, verificacionCierre } from "@/app/utils/cierres.mjs";
 
 const signoMoney = (valor) => `${valor >= 0 ? "+" : "−"}${formatMoney(Math.abs(valor))}`;
@@ -68,6 +70,8 @@ function CierreCajaRuta({ selectedStore, user }) {
   const [creating, setCreating] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => getAppDateString(0, new Date(), selectedStore.tienda.zona_horaria));
   const [resumenError, setResumenError] = useState("");
+  // Confirmación de cerrar con créditos sin registro: vale para esa fecha y esa cantidad.
+  const [confirmadoSinRegistro, setConfirmadoSinRegistro] = useState(null);
   const alive = useRef(true);
   const summarySequence = useRef(0);
   const previousSequence = useRef(0);
@@ -281,10 +285,14 @@ function CierreCajaRuta({ selectedStore, user }) {
 
   const hoyStr = getAppDateString(0, new Date(), selectedStore.tienda.zona_horaria);
   const validacion = resumenDia?.fecha_consulta === selectedDate ? resumenDia.validacion : null;
-  const puedeRegistrar = !loadingResumen && !resumenError && validacion?.puede_registrar === true;
+  const sinRegistro = resumenDia?.fecha_consulta === selectedDate ? resumenDia.sin_registro : null;
+  const claveSinRegistro = sinRegistro?.cantidad ? `${sinRegistro.fecha}:${sinRegistro.cantidad}` : null;
+  const faltaConfirmar = Boolean(claveSinRegistro) && confirmadoSinRegistro !== claveSinRegistro;
+  const puedeRegistrar = !loadingResumen && !resumenError && validacion?.puede_registrar === true && !faltaConfirmar;
   const motivoBloqueo = resumenError || (!selectedDate ? "Selecciona una fecha para verificar el cierre."
     : loadingResumen || !validacion ? "Verificando si se puede cerrar esta fecha…"
-    : !validacion.puede_registrar ? validacion.mensaje : null);
+    : !validacion.puede_registrar ? validacion.mensaje
+    : faltaConfirmar ? "Revisa los créditos sin registro antes de cerrar." : null);
   const esFechaAnterior = ["sin_movimientos_posteriores", "saldo_reconstruido"].includes(validacion?.codigo);
   const avisoInfo = puedeRegistrar && esFechaAnterior ? validacion.mensaje : null;
 
@@ -333,6 +341,28 @@ function CierreCajaRuta({ selectedStore, user }) {
             Nuevo Cierre
           </h2>
         </div>
+
+        {sinRegistro?.cantidad > 0 && (
+          <div className="mb-8">
+            <SinRegistroAviso resumen={sinRegistro}
+              descripcion={validacion?.puede_registrar
+                ? "Tenían cuota ese día y no tienen pago ni falla. Lo correcto es registrar el pago o la falla de cada uno en Liquidar antes de cerrar."
+                : "Tenían cuota ese día y no tienen pago ni falla. Regístralos en Liquidar."}>
+              <div className="flex flex-wrap items-center gap-4">
+                <Link href="/dashboard/liquidar" onClick={() => localStorage.setItem("liquidarFecha", sinRegistro.fecha)}
+                  className="font-semibold text-amber-900 underline underline-offset-2 dark:text-amber-200">Ir a Liquidar</Link>
+                {validacion?.puede_registrar && (
+                  <label className="flex items-center gap-2 font-medium">
+                    <input type="checkbox" className="h-4 w-4 accent-amber-600" disabled={creating}
+                      checked={confirmadoSinRegistro === claveSinRegistro}
+                      onChange={(e) => setConfirmadoSinRegistro(e.target.checked ? claveSinRegistro : null)} />
+                    Revisé la lista, cerrar igual
+                  </label>
+                )}
+              </div>
+            </SinRegistroAviso>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-end">
           {/* Fecha */}
