@@ -363,7 +363,7 @@ El código es `MM-XXXX` (mensual) o `AA-XXXX` (anual). `expira` = 7 días para s
 **409** si la solicitud ya fue procesada (`aprobada`/`confirmada`/`rechazada`).
 
 #### `GET /tiendas/solicitud-pago/<codigo>/`
-Polling del estado. Marca como `expirada` si sigue `pendiente` y pasó `expira`. Devuelve `SolicitudPagoSerializer`: `id`, `codigo`, `estado`, `plan`, `monto_plan`, `tienda_nombre`, `tienda_id`, `solicitante`, `revisor`, `tiene_comprobante`, `monto_detectado`, `motivo_rechazo`, `confianza_ia`, `referencia_bancaria`, `creada`, `procesada`, `expira`.
+Polling del estado. Marca como `expirada` si sigue `pendiente` y pasó `expira`. Con `?incluir_ultima=1`, una solicitud cerrada (confirmada, rechazada, expirada) solo se devuelve si es de los últimos 3 días y no hubo un pago posterior; la respuesta incluye `procesada`. Devuelve `SolicitudPagoSerializer`: `id`, `codigo`, `estado`, `plan`, `monto_plan`, `tienda_nombre`, `tienda_id`, `solicitante`, `revisor`, `tiene_comprobante`, `monto_detectado`, `motivo_rechazo`, `confianza_ia`, `referencia_bancaria`, `creada`, `procesada`, `expira`.
 
 > Este endpoint no verifica propiedad de la solicitud: cualquier usuario autenticado que conozca un código puede consultar su estado.
 
