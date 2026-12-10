@@ -29,6 +29,8 @@ import { formatMoney, parseLocalDate } from "../utils/format";
 import { formatAppDate, formatAppTime, getAppDateString } from "../utils/datetime";
 import { leerAlertasCartera, leerGruposAtencion } from "../components/dashboard/dashboard-model.mjs";
 import AtencionLista from "../components/dashboard/AtencionLista";
+import SinRegistroAviso from "../components/SinRegistroAviso";
+import { leerSinRegistro, textoCreditos } from "../utils/sin-registro.mjs";
 
 // Todas las fechas del dashboard usan la zona horaria de la ruta (no la del equipo ni la de Chile).
 const hoyDeRuta = (zona) => parseLocalDate(getAppDateString(0, new Date(), zona));
@@ -79,6 +81,7 @@ export default function DashboardPage() {
   const [ventasActivas, setVentasActivas] = useState([]);
   const [cartera, setCartera] = useState(null);          // saldo de la cartera (alertas del backend)
   const [grupos, setGrupos] = useState(null);            // grupos de Atención con sus créditos
+  const [sinRegistro, setSinRegistro] = useState(null);  // último día de cobro: créditos sin pago ni falla
   const [cobranzaHoy, setCobranzaHoy] = useState(null);  // esperado vs cobrado hoy (reporte de Cobranza)
   const tiendaId = selectedStore?.tienda?.id;
   const zonaRuta = selectedStore?.tienda?.zona_horaria;
@@ -144,6 +147,7 @@ export default function DashboardPage() {
       const recaudosHoy = Array.isArray(recaudosData) ? recaudosData : [];
       setCartera(leerAlertasCartera(carteraData));
       setGrupos(leerGruposAtencion(carteraData));
+      setSinRegistro(leerSinRegistro(carteraData?.sin_registro));
       // Lo que tocaba cobrar hoy (opcional: si falla, la tarjeta solo muestra lo cobrado).
       apiFetch(`/tiendas/reportes/cobranza/${fechaHoy}/${fechaHoy}/t/${id}/`)
         .then((r) => (r.ok ? r.json() : null))
@@ -216,13 +220,16 @@ export default function DashboardPage() {
   // Etiqueta de la cabecera: dice algo concreto (no un "requiere atención" casi permanente).
   const enSeguimiento = grupos?.conSeguimiento || 0;
   const sinRegistros = (grupos?.diasSinRegistros || 0) >= 2;
-  const requiereAtencion = cajaNegativa || enSeguimiento > 0 || sinRegistros;
+  const quedaronSinRegistro = sinRegistro?.cantidad || 0;
+  const requiereAtencion = cajaNegativa || enSeguimiento > 0 || sinRegistros || quedaronSinRegistro > 0;
   const estadoOperativo = dashboardError || alertasError
     ? "Datos desactualizados"
     : cajaNegativa
       ? "Caja en negativo"
       : sinRegistros
         ? "Sin cobros registrados"
+        : quedaronSinRegistro > 0
+          ? `${textoCreditos(quedaronSinRegistro)} sin registro`
         : !grupos
           ? "Revisando cartera"
           : enSeguimiento > 0
@@ -458,6 +465,15 @@ export default function DashboardPage() {
         <div className="lg:col-span-8 space-y-6">
           {/* ── Atención ───────────────────────────────────────────── */}
           <AtencionLista grupos={grupos} cajaNegativa={cajaNegativa} alertasError={alertasError}>
+            {quedaronSinRegistro > 0 && (
+              <div className="px-1 py-2">
+                <SinRegistroAviso resumen={sinRegistro}
+                  descripcion="Tenían cuota ese día y todavía no tienen pago ni falla. Si el cobrador registra al día siguiente, este número baja a medida que lo hace; si no, revisa qué pasó con cada uno.">
+                  <Link href="/dashboard/liquidar" onClick={() => localStorage.setItem("liquidarFecha", sinRegistro.fecha)}
+                    className="font-semibold text-amber-900 underline underline-offset-2 dark:text-amber-200">Ir a Liquidar ese día</Link>
+                </SinRegistroAviso>
+              </div>
+            )}
             {puedeVerAlertas(user) && <PendientesRevision refreshKey={movimientosRefreshKey} compacto tiendaId={t.id} />}
           </AtencionLista>
 

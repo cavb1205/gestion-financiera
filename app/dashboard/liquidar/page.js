@@ -46,6 +46,8 @@ import OrganizadorRecorrido from "./OrganizadorRecorrido";
 import { ordenarCreditosRecorrido } from "../../utils/recorrido";
 import { leerLiquidacion, creditosParaLiquidar, etiquetaFalla } from "../../utils/liquidacion";
 import { etiquetaCuotasAdelantadas } from "../../utils/adelantos.mjs";
+import { leerSinRegistro, textoCreditos } from "../../utils/sin-registro.mjs";
+import SinRegistroAviso from "../../components/SinRegistroAviso";
 
 function formatDiasSinAbono(credito) {
    return formatDiasSinAbonoBase(credito);
@@ -67,6 +69,8 @@ export default function LiquidarCreditosPage() {
    const [gpsBannerDismissed, setGpsBannerDismissed] = useState(false);
    const [creditos, setCreditos] = useState([]);
    const [recaudos, setRecaudos] = useState([]);
+   // Créditos con cuota del día sin pago ni falla (aviso antes de terminar la jornada).
+   const [sinRegistro, setSinRegistro] = useState(null);
    const [baseCuotasDia, setBaseCuotasDia] = useState(0);
    const [caja, setCaja] = useState(null);
    const [loading, setLoading] = useState(true);
@@ -155,6 +159,7 @@ export default function LiquidarCreditosPage() {
          setRecaudos([]);
          setBaseCuotasDia(0);
          setCaja(null);
+         setSinRegistro(null);
       }
 
       setLoading(true);
@@ -176,11 +181,16 @@ export default function LiquidarCreditosPage() {
             }
          };
 
-         const [creditosData, recaudosData, tiendaData] = await Promise.all([
+         // El aviso de sin registro es complementario: si falla, la liquidación sigue igual.
+         const sinRegistroPromesa = vistaPrevia ? Promise.resolve(null)
+            : apiFetch(`/tiendas/sin-registro/${selectedDate}/t/${tiendaId}/`)
+               .then((res) => (res.ok ? res.json() : null)).catch(() => null);
+         const [creditosData, recaudosData, tiendaData, sinRegistroData] = await Promise.all([
             fetchJson(`/ventas/activas/liquidar/${selectedDate}/t/${tiendaId}/?resumen=1&incluir_gestionados=1${vistaPrevia ? '&vista=previa' : ''}`),
             vistaPrevia ? Promise.resolve([]) : fetchJson(`/recaudos/list/${selectedDate}/t/${tiendaId}/?vista=lista`),
             // Comparte la consulta de la ruta con el menú (una sola llamada por carga).
             vistaPrevia ? Promise.resolve(null) : refreshSelectedStore().catch(() => null),
+            sinRegistroPromesa,
          ]);
 
          if (solicitud !== solicitudRef.current) return;
@@ -196,6 +206,7 @@ export default function LiquidarCreditosPage() {
          setCreditos(liquidacion.creditos);
          setBaseCuotasDia(liquidacion.totalACobrar);
          setRecaudos(Array.isArray(recaudosData) ? recaudosData : []);
+         setSinRegistro(leerSinRegistro(sinRegistroData, selectedDate));
          // Si la consulta falla o no corresponde, se usa la caja guardada de la ruta.
          let tiendaActual = String(tiendaData?.tienda?.id) === String(tiendaId) ? tiendaData.tienda : null;
          if (!tiendaActual && !vistaPrevia) {
@@ -444,6 +455,13 @@ export default function LiquidarCreditosPage() {
                </div>
             ) : (
             <>
+            {!vistaPrevia && sinRegistro?.fecha === selectedDate && (
+               <div className="mb-6">
+                  <SinRegistroAviso resumen={sinRegistro} mostrarCompleto
+                     titulo={`Faltan ${textoCreditos(sinRegistro.cantidad)} por registrar`}
+                     descripcion="Tienen cuota este día y todavía no tienen pago ni falla. Antes de terminar la jornada, registra el pago o la falla de cada uno." />
+               </div>
+            )}
             {/* Global Metrics Area */}
             <div className="grid grid-cols-3 gap-3 md:gap-6 mb-8">
                <div role="region" aria-label={vistaPrevia ? "Total proyectado" : "Total a cobrar del día"} className="glass p-4 md:p-8 rounded-[1.5rem] md:rounded-[2.5rem] border-white/60 dark:border-slate-800 relative overflow-hidden group shadow-xl">

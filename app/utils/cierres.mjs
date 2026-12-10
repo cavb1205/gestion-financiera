@@ -1,3 +1,4 @@
+import { leerSinRegistro } from "./sin-registro.mjs";
 /** El cierre solo se habilita con la comprobación del servidor para esa ruta y fecha. */
 // dia_actual: saldo actual de caja. sin_movimientos_posteriores / saldo_reconstruido:
 // fecha anterior; el servidor descuenta lo que pertenece a jornadas posteriores.
@@ -28,6 +29,8 @@ export function interpretarResumenCierre(data, fecha, tiendaId) {
     count_ventas: data.fecha.count_ventas,
     fecha_consulta: fecha,
     validacion,
+    // Créditos con cuota de la fecha sin pago ni falla (null si el backend no lo envía).
+    sin_registro: leerSinRegistro(data.sin_registro, fecha),
     verificacion_registrado: registrado ? verificacionCierre(registrado.verificacion) : null,
     saldo_cierre: registrado ? Number(registrado.valor)
       : validacion.puede_registrar ? Number(validacion.saldo_a_registrar) : null,
