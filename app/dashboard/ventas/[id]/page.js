@@ -34,6 +34,8 @@ import { clasificarDeterioro } from "../../../utils/cartera";
 import LoadingSpinner from "../../../components/LoadingSpinner";
 import ConfirmModal from "@/app/components/ConfirmModal";
 import EditarRecaudo from "@/app/components/recaudos/EditarRecaudo";
+import CronogramaCuotas from "../../../components/ventas/CronogramaCuotas";
+import { leerCronograma } from "../../../utils/cronograma.mjs";
 import { toast } from "react-toastify";
 import { getAppDateString } from "../../../utils/datetime";
 
@@ -759,6 +761,9 @@ export default function VentaDetailPage() {
                 </div>
               )}
             </div>
+
+            {/* Semanal / mensual: cuándo toca cada cuota */}
+            <CronogramaCuotas cronograma={leerCronograma(venta.cronograma)} />
 
             {/* Historial de Pagos Section */}
             <div className="glass rounded-[2rem] md:rounded-[2.5rem] overflow-hidden border-white/60 dark:border-slate-800 shadow-2xl">
