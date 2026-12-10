@@ -1,3 +1,5 @@
+import { DIAS_AVISO_MEMBRESIA } from "./membresia.mjs";
+
 // Días de calendario de la ruta; no confundir acceso temporal con un plan pagado.
 function dayDifference(deadline, now, timeZone) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(deadline || "")) return null;
@@ -25,7 +27,7 @@ export function getMembershipInfo(tm, now = new Date()) {
   if (days <= -2) return { days, graceDays, status: "expired", label: "Bloqueada" };
   if (days === -1) return { days, graceDays, status: "grace", label: `Gracia · ${graceDays}d` };
   if (days === 0) return { days, graceDays, status: "today", label: `Vence hoy · ${graceDays}d p/bloqueo` };
-  return { days, graceDays, status: days <= 3 ? "warn" : "ok", label: `${days}d` };
+  return { days, graceDays, status: days <= DIAS_AVISO_MEMBRESIA ? "warn" : "ok", label: `${days}d` };
 }
 
 export function boundedPage(currentPage, count, pageSize = 10) {

@@ -345,12 +345,12 @@ Flujo de 4 pasos con modelo de confianza (pre-activación inmediata + confirmaci
   "cuenta": { "banco": "...", "numero": "...", "titular": "...", "tipo": "...", "actualizada": "..." }
 }
 ```
-El código es `MM-XXXX` (mensual) o `AA-XXXX` (anual) y expira en 24 h.
+El código es `MM-XXXX` (mensual) o `AA-XXXX` (anual). `expira` = 7 días para subir el comprobante (antes 24 h); escribir el código en el comentario de la transferencia es opcional.
 
 #### `POST /tiendas/solicitud-pago/<codigo>/comprobante/`
 `multipart/form-data`: `comprobante` (imagen, opcional) y `referencia` (string, opcional).
 
-**Efectos**: comprime la imagen (Pillow), pone la membresía en `Pre-activada` por **3 días**, desarchiva la ruta si estaba archivada, marca la solicitud como `pendiente_confirmacion` y notifica al admin por Telegram con foto y botones inline.
+**Efectos**: comprime la imagen (Pillow), pone la membresía en `Pre-activada` por **3 días**, desarchiva la ruta si estaba archivada, marca la solicitud como `pendiente_confirmacion` y notifica al admin por Telegram con foto y botones inline. Los 3 días de revisión se cuentan desde la subida del comprobante (auditoría `comprobante_recibido`), no desde la creación del código; pasado ese plazo sin confirmar, la solicitud expira.
 
 **200**
 ```json
@@ -897,6 +897,7 @@ Estos endpoints sí devuelven `[]` cuando no hay datos.
 
 - **Drift de migraciones en `Tiendas`**: nunca usar `makemigrations` autogenerado en esa app; el estado de las migraciones no coincide con los modelos.
 - **Cron diario** (VPS, 08:00 de `America/Santiago`, wrapper horario de `cavb1205`): `python manage.py mantenimiento_membresias` → recalcula estados, cierra la jornada anterior y envía por separado los resúmenes de membresías y cartera. El wrapper se evalúa cada hora y solo ejecuta el comando cuando la hora local de Chile es 08:00. Log en `/home/cavb1205/mantenimiento_membresias.log`.
+- **Cron horario** (`cavb1205`, minuto 30): `ops/recordar_comprobantes_cron.sh` → `python manage.py recordar_comprobantes`. Recuerda por Telegram los comprobantes sin confirmar a las 12 h y 48 h de subidos, respondiendo al mensaje original con los botones. Log en `/home/cavb1205/recordar_comprobantes.log`.
 - **Credenciales del bot** en `variables.py` del VPS: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID`, `TELEGRAM_WEBHOOK_SECRET`, `CUENTA_DESTINO_*`.
 - **Nunca probar flujos que mutan datos** (crear ventas, recaudos, activar membresías) contra registros reales de producción.
 
