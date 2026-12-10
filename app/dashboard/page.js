@@ -31,6 +31,7 @@ import { leerAlertasCartera, leerGruposAtencion } from "../components/dashboard/
 import AtencionLista from "../components/dashboard/AtencionLista";
 import SinRegistroAviso from "../components/SinRegistroAviso";
 import { leerSinRegistro, textoCreditos } from "../utils/sin-registro.mjs";
+import { DIAS_AVISO_MEMBRESIA } from "../utils/membresia.mjs";
 
 // Todas las fechas del dashboard usan la zona horaria de la ruta (no la del equipo ni la de Chile).
 const hoyDeRuta = (zona) => parseLocalDate(getAppDateString(0, new Date(), zona));
@@ -63,7 +64,7 @@ const calcEstadoMembresia = (s, estado, preActivadaHasta, vencidaManualmente, ho
   const vencida = new Date(vence); vencida.setDate(vencida.getDate() + 2);
   if (hoy >= vencida) return "expired";
   if (hoy >= pendientePago) return "grace";
-  if (Math.ceil((vence - hoy) / 86400000) <= 3) return "warn";
+  if (Math.ceil((vence - hoy) / 86400000) <= DIAS_AVISO_MEMBRESIA) return "warn";
   return "ok";
 };
 
@@ -271,8 +272,10 @@ export default function DashboardPage() {
             <p className="text-[10px] font-black text-slate-500 uppercase tracking-[0.4em]">Membresía Caducada</p>
           </div>
           <div className="glass p-6 md:p-10 rounded-[2rem] md:rounded-[3rem] border-rose-500/10 shadow-2xl text-center">
-            <p className="text-sm font-bold text-slate-300 mb-8 leading-relaxed">
-              La cuenta de <span className="text-rose-400">&quot;{t.nombre}&quot;</span> está en suspensión.
+            <p className="text-base text-slate-200 mb-8 leading-relaxed">
+              {selectedStore?.vencida_manualmente || tienda.vencida_manualmente
+                ? <>La membresía de <strong className="text-white">{t.nombre}</strong> fue suspendida. Escríbenos para revisarla. Tus clientes, créditos y pagos se conservan.</>
+                : <>Para seguir trabajando en <strong className="text-white">{t.nombre}</strong>, paga la membresía y sube la foto del comprobante. <strong className="text-white">El acceso se reactiva apenas lo envías.</strong> Tus clientes, créditos y pagos se conservan.</>}
             </p>
             <div className="bg-white/5 border border-white/5 rounded-2xl p-6 mb-8 space-y-4 text-left">
               <div className="flex justify-between text-[11px] font-black uppercase tracking-widest">
@@ -287,15 +290,15 @@ export default function DashboardPage() {
             <div className="space-y-3">
               <button
                 onClick={() => router.push("/dashboard/membresias")}
-                className="w-full py-5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black text-xs uppercase tracking-widest transition-all active:scale-95 flex items-center justify-center gap-3"
+                className="w-full py-5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-bold text-base transition-all active:scale-95 flex items-center justify-center gap-3"
               >
-                <FiShield size={18} /> Gestionar Membresía
+                <FiShield size={18} /> {selectedStore?.vencida_manualmente || tienda.vencida_manualmente ? "Ver membresía" : "Pagar ahora"}
               </button>
               <button
-                onClick={() => window.open(`https://wa.me/${process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || '56963511337'}?text=Hola,%20quisiera%20renovar%20para%20${t.nombre}`, "_blank")}
-                className="w-full py-4 bg-emerald-600/20 border border-emerald-500/20 text-emerald-400 hover:bg-emerald-600/30 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all flex items-center justify-center gap-3"
+                onClick={() => window.open(`https://wa.me/${process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || '56963511337'}?text=${encodeURIComponent(`Hola, tengo un problema con el pago de la membresía de ${t.nombre}`)}`, "_blank")}
+                className="w-full py-3 text-emerald-400 hover:underline font-semibold text-sm transition-all flex items-center justify-center gap-2"
               >
-                <FiCheckCircle size={16} /> Contactar por WhatsApp
+                <FiCheckCircle size={16} /> ¿Problemas con el pago? Escríbenos
               </button>
               <button
                 onClick={actualizarDashboard}
@@ -379,24 +382,6 @@ export default function DashboardPage() {
             className="shrink-0 px-4 py-2 bg-amber-500 text-white rounded-xl font-black text-[10px] uppercase tracking-widest active:scale-95 transition-all disabled:opacity-50"
           >
             Reintentar
-          </button>
-        </div>
-      )}
-
-      {/* ── Membresía ────────────────────────────────────────────── */}
-      {(memStatus === "warn" || memStatus === "grace") && (
-        <div className={`flex items-center gap-3 p-4 rounded-2xl border ${memStatus === "grace" ? "bg-rose-50 dark:bg-rose-900/20 border-rose-200 dark:border-rose-800/40" : "bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800/40"}`}>
-          <FiAlertTriangle className={memStatus === "grace" ? "text-rose-500 shrink-0" : "text-amber-500 shrink-0"} size={18} />
-          <p className={`text-xs font-bold flex-1 ${memStatus === "grace" ? "text-rose-700 dark:text-rose-400" : "text-amber-700 dark:text-amber-400"}`}>
-            {memStatus === "grace"
-              ? "Membresía vencida · período de gracia activo. Renueva para no perder el acceso."
-              : <>{dias <= 0 ? "Tu membresía vence hoy" : `Tu membresía vence en ${dias} día${dias !== 1 ? "s" : ""}`} — {formatDate(tienda.fecha_vencimiento)}</>}
-          </p>
-          <button
-            onClick={() => router.push("/dashboard/membresias")}
-            className={`shrink-0 px-4 py-2 text-white rounded-xl font-black text-[10px] uppercase tracking-widest active:scale-95 transition-all ${memStatus === "grace" ? "bg-rose-500" : "bg-amber-500"}`}
-          >
-            Renovar
           </button>
         </div>
       )}

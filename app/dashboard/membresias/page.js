@@ -4,12 +4,12 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useAuth } from "@/app/context/AuthContext";
-import { FiRefreshCw, FiCalendar, FiCheckCircle, FiAlertCircle, FiClock, FiCopy, FiCheck, FiLoader, FiUploadCloud, FiX, FiArrowRight, FiMessageCircle } from "react-icons/fi";
+import { FiRefreshCw, FiCalendar, FiCheckCircle, FiCopy, FiCheck, FiLoader, FiUploadCloud, FiX, FiArrowRight, FiMessageCircle } from "react-icons/fi";
 import { toast } from "react-toastify";
 import LoadingSpinner from "@/app/components/LoadingSpinner";
 import { formatMoney } from "@/app/utils/format";
 import { apiFetch, getApiError } from "@/app/utils/api";
-import { formatAppDate, getAppDateString } from "@/app/utils/datetime";
+import { formatAppDate, formatAppDateTime, getAppDateString } from "@/app/utils/datetime";
 import { textoTransferencia, faseRenovacion, estadoAcceso } from "@/app/utils/membresia.mjs";
 
 const SUPPORT_WHATSAPP = process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "";
@@ -37,25 +37,24 @@ function CopyButton({ value, label = "Copiar", disabled = false }) {
   </button>;
 }
 
-function Expiry({ value, onExpired }) {
-  const [remaining, setRemaining] = useState("");
+function Expiry({ value, onExpired, zone }) {
+  const [vencido, setVencido] = useState(false);
   useEffect(() => {
     let expired = false;
     const tick = () => {
       const difference = new Date(value).getTime() - Date.now();
-      if (!Number.isFinite(difference)) { setRemaining("Consulta el estado antes de transferir"); return; }
-      if (difference <= 0) {
-        setRemaining("Código vencido. Actualizando…");
+      if (Number.isFinite(difference) && difference <= 0) {
+        setVencido(true);
         if (!expired) { expired = true; onExpired(); }
-        return;
       }
-      setRemaining(`Código válido por ${Math.floor(difference / 3600000)} h ${Math.floor(difference % 3600000 / 60000)} min`);
     };
     tick();
     const timer = setInterval(tick, 30000);
     return () => clearInterval(timer);
   }, [value, onExpired]);
-  return <p className="text-xs text-slate-500 dark:text-slate-400">{remaining}</p>;
+  if (!Number.isFinite(new Date(value).getTime())) return <p className="text-sm text-slate-500 dark:text-slate-400">Consulta el estado antes de transferir.</p>;
+  if (vencido) return <p className="text-sm text-slate-500 dark:text-slate-400">El plazo terminó. Actualizando…</p>;
+  return <p className="text-sm text-slate-500 dark:text-slate-400">Tienes hasta el <strong className="text-slate-700 dark:text-slate-200">{formatAppDateTime(value, { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }, zone)}</strong> para enviar el comprobante.</p>;
 }
 
 export default function MembresiasPage() {
@@ -78,7 +77,6 @@ function Renovacion({ store, refreshStore }) {
   const [busy, setBusy] = useState("");
   const [file, setFile] = useState(null);
   const [preview, setPreview] = useState("");
-  const [continuePayment, setContinuePayment] = useState(false);
   const [paymentUncertain, setPaymentUncertain] = useState(false);
   const mounted = useRef(false);
   const sequence = useRef(0);
@@ -105,7 +103,7 @@ function Renovacion({ store, refreshStore }) {
       setMonthly(plans.find(plan => plan.nombre === "Mensual") || null);
       if ((actual.solicitud?.codigo || null) !== requestCode.current) {
         requestCode.current = actual.solicitud?.codigo || null;
-        setFile(null); setPreview(""); setContinuePayment(false); setPaymentUncertain(false);
+        setFile(null); setPreview(""); setPaymentUncertain(false);
       } else if (actual.solicitud?.estado !== "pendiente") {
         setFile(null); setPreview("");
       }
@@ -156,9 +154,8 @@ function Renovacion({ store, refreshStore }) {
       if (!response.ok) throw new Error(await getApiError(response, "No se pudo completar la operación. Actualiza el estado antes de reintentar."));
       const result = await response.json();
       if (!mounted.current) return;
-      if (action === "renew") { requestCode.current = result.codigo; setRequest(result); setContinuePayment(true); resetFile(); setPaymentUncertain(false); }
-      else if (action === "cancel") { setContinuePayment(false); resetFile(); }
-      else if (action === "upload") { setContinuePayment(false); resetFile(); }
+      if (action === "renew") { requestCode.current = result.codigo; setRequest(result); resetFile(); setPaymentUncertain(false); }
+      else if (action === "cancel" || action === "upload") resetFile();
       await load();
     } catch (problem) {
       if (mounted.current) {
@@ -205,38 +202,35 @@ function Renovacion({ store, refreshStore }) {
         {status.label === "Acceso temporal" && <p className="mt-3 text-sm text-amber-700 dark:text-amber-300">Puedes trabajar hasta el {date(membership.pre_activada_hasta)} mientras verificamos tu pago. La renovación todavía no está confirmada.</p>}
       </section>
 
-      {phase === "pagar" && !continuePayment && <section className={`${PANEL} mb-5`}>
-        <p className="text-xs font-bold uppercase tracking-wider text-indigo-500">Renovación pendiente</p><h2 className="mt-2 text-xl font-bold">Continúa donde quedaste</h2><p className="mb-5 mt-2 text-sm text-slate-500 dark:text-slate-400">Ya tienes un código de pago. Retoma la transferencia o adjunta el comprobante si ya pagaste.</p><button type="button" onClick={() => setContinuePayment(true)} disabled={disabled} className={PRIMARY}>Continuar renovación<FiArrowRight /></button>
-      </section>}
-
-      {phase === "pagar" && continuePayment && <section className={`${PANEL} mb-5`} aria-label="Datos para renovar">
-        <p className="text-xs font-bold uppercase tracking-wider text-indigo-500">1. Transfiere · 2. Envía el comprobante</p><h2 className="mt-2 text-xl font-bold">Renovación {request.plan === "Mensual" ? "mensual" : "pendiente"}</h2>
-        <div className="my-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 p-4 dark:bg-slate-800"><div><p className="text-xs text-slate-500 dark:text-slate-400">Monto a transferir</p><p className="mt-1 text-3xl font-black tracking-tight">{request.monto == null ? "Por verificar" : formatMoney(request.monto)}</p></div>{request.monto != null && <CopyButton value={request.monto} label="Copiar monto" disabled={disabled || !payable} />}</div>
-        <div className="mb-5"><h3 className="mb-3 text-sm font-bold">Datos de transferencia</h3>{bank ? <><div className="mb-3 whitespace-pre-wrap break-words rounded-2xl border border-slate-200 bg-slate-50 p-4 text-base leading-7 select-text dark:border-slate-700 dark:bg-slate-800">{bank}</div><CopyButton value={bank} label="Copiar datos de transferencia" disabled={disabled || !payable} /></> : <p className="text-sm text-amber-700 dark:text-amber-300">Esta solicitud no conserva una cuenta verificable. Contacta a soporte antes de transferir.</p>}</div>
+      {phase === "pagar" && <section className={`${PANEL} mb-5`} aria-label="Datos para renovar">
+        <h2 className="text-xl font-bold">Pagar la membresía</h2><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Son dos pasos: transfiere y luego sube la foto del comprobante aquí mismo. Apenas lo envíes, el acceso queda activo.</p>
+        <h3 className="mt-6 flex items-center gap-2 text-base font-bold"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-sm text-white">1</span>Transfiere este monto</h3>
+        <div className="my-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-slate-50 p-4 dark:bg-slate-800"><div><p className="text-xs text-slate-500 dark:text-slate-400">Monto</p><p className="mt-1 text-3xl font-black tracking-tight">{request.monto == null ? "Por verificar" : formatMoney(request.monto)}</p></div>{request.monto != null && <CopyButton value={request.monto} label="Copiar monto" disabled={disabled || !payable} />}</div>
+        <div className="mb-5"><p className="mb-2 text-sm font-bold">A esta cuenta</p>{bank ? <><div className="mb-3 whitespace-pre-wrap break-words rounded-2xl border border-slate-200 bg-slate-50 p-4 text-base leading-7 select-text dark:border-slate-700 dark:bg-slate-800">{bank}</div><CopyButton value={bank} label="Copiar datos de transferencia" disabled={disabled || !payable} /></> : <p className="text-sm text-amber-700 dark:text-amber-300">Esta solicitud no conserva una cuenta verificable. Contacta a soporte antes de transferir.</p>}</div>
         {!payable && <p role="alert" className={`mb-5 rounded-xl border p-3 text-sm ${TONES.amber}`}>No transfieras con estos datos hasta verificar la solicitud. Si ya pagaste, puedes enviar el comprobante.</p>}
-        <div className="mb-6 rounded-2xl border border-indigo-200 p-4 dark:border-indigo-800"><p className="mb-2 text-sm font-bold">Escribe este código en el comentario de la transferencia</p><div className="mb-2 flex flex-wrap items-center justify-between gap-3"><strong className="font-mono text-xl tracking-wider">{request.codigo}</strong><CopyButton value={request.codigo} label="Copiar código" disabled={disabled || !payable} /></div><Expiry value={request.expira} onExpired={load} /></div>
-        <div className="border-t border-slate-100 pt-5 dark:border-slate-800"><h3 className="text-base font-bold">¿Ya realizaste la transferencia?</h3><p className="mb-4 mt-1 text-sm text-slate-500 dark:text-slate-400">Adjunta una foto o imagen del comprobante. No necesitas transferir otra vez.</p>
-          <label htmlFor="comprobante-membresia" className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 p-4 text-sm font-bold hover:border-indigo-400 dark:border-slate-600"><FiUploadCloud />{file ? "Cambiar comprobante" : "Adjuntar comprobante"}<input id="comprobante-membresia" type="file" accept="image/jpeg,image/png,image/webp" disabled={disabled || expiredCode} className="sr-only" onChange={event => {
+        <div className="mb-6 rounded-2xl border border-slate-200 p-4 dark:border-slate-700"><p className="text-sm text-slate-600 dark:text-slate-300"><strong>Opcional:</strong> si tu banco permite escribir un comentario, pon este código. Si no lo permite, no pasa nada.</p><div className="mt-2 flex flex-wrap items-center justify-between gap-3"><strong className="font-mono text-lg tracking-wider">{request.codigo}</strong><CopyButton value={request.codigo} label="Copiar código" disabled={disabled || !payable} /></div></div>
+        <div className="border-t border-slate-100 pt-5 dark:border-slate-800"><h3 className="flex items-center gap-2 text-base font-bold"><span className="flex h-7 w-7 items-center justify-center rounded-full bg-indigo-600 text-sm text-white">2</span>Sube la foto del comprobante</h3><p className="mb-2 mt-1 text-sm text-slate-500 dark:text-slate-400">Una captura de pantalla o foto de la transferencia sirve. Si ya transferiste antes, no transfieras otra vez: solo súbela.</p><div className="mb-4"><Expiry key={request.codigo} value={request.expira} onExpired={load} zone={zone} /></div>
+          <label htmlFor="comprobante-membresia" className="inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-dashed border-slate-300 p-4 text-sm font-bold hover:border-indigo-400 dark:border-slate-600"><FiUploadCloud />{file ? "Cambiar foto" : "Elegir foto del comprobante"}<input id="comprobante-membresia" type="file" accept="image/jpeg,image/png,image/webp" disabled={disabled || expiredCode} className="sr-only" onChange={event => {
             const selected = event.target.files?.[0]; event.target.value = "";
             if (!selected) return;
             if (!["image/jpeg", "image/png", "image/webp"].includes(selected.type) || selected.size > 5 * 1024 * 1024) { toast.error("Adjunta una imagen JPG, PNG o WebP de hasta 5 MB."); return; }
             setFile(selected); setPreview(URL.createObjectURL(selected));
           }} /></label><p className="mt-2 text-xs text-slate-500 dark:text-slate-400">JPG, PNG o WebP · máximo 5 MB</p>
           {preview && <div className="relative my-4 rounded-2xl border border-slate-200 p-2 dark:border-slate-700"><Image unoptimized width={800} height={500} src={preview} alt="Comprobante seleccionado" className="max-h-64 w-full rounded-xl object-contain" /><button type="button" aria-label="Quitar comprobante" onClick={resetFile} disabled={disabled} className="absolute right-3 top-3 rounded-full bg-slate-900 p-2 text-white"><FiX /></button><p className="mt-2 break-all text-xs text-slate-500">{file?.name}</p></div>}
-          <button type="button" onClick={upload} disabled={disabled || !file || expiredCode} className={`${PRIMARY} mt-4`}>{busy === "upload" ? <FiLoader className="animate-spin" /> : <FiCheckCircle />}{busy === "upload" ? "Enviando comprobante…" : "Enviar comprobante"}</button><p className="mt-3 text-xs text-slate-500 dark:text-slate-400">El envío queda en revisión. La renovación se confirma cuando se verifica el pago.</p>
+          <button type="button" onClick={upload} disabled={disabled || !file || expiredCode} className={`${PRIMARY} mt-4`}>{busy === "upload" ? <FiLoader className="animate-spin" /> : <FiCheckCircle />}{busy === "upload" ? "Enviando comprobante…" : "Enviar comprobante"}</button><p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Al enviarlo, el acceso queda activo de inmediato mientras se confirma el pago.</p>
         </div>
-        <button type="button" disabled={disabled} onClick={() => mutate("cancel", `/tiendas/solicitud-pago/${request.codigo}/cancelar/`, { method: "POST" })} className="mt-5 min-h-11 text-xs font-semibold text-slate-500 underline">Cancelar solicitud si todavía no transferiste</button>
+        <button type="button" disabled={disabled} onClick={() => mutate("cancel", `/tiendas/solicitud-pago/${request.codigo}/cancelar/`, { method: "POST" })} className="mt-5 min-h-11 text-xs font-semibold text-slate-500 underline">No voy a pagar ahora (cancelar)</button>
       </section>}
 
-      {phase === "revision" && <section className={`${PANEL} mb-5`} aria-live="polite"><FiClock className="mb-3 text-amber-500" size={28} /><h2 className="text-xl font-bold">Pago en revisión</h2><p className="mt-2 text-sm leading-relaxed text-slate-500 dark:text-slate-400">{request.tiene_comprobante ? "Recibimos tu comprobante." : "Estamos verificando tu solicitud."} No necesitas volver a transferir ni generar otro pago.</p><p className="mt-3 text-sm font-bold">Código: {request.codigo}</p><p className="mt-3 text-xs text-slate-500 dark:text-slate-400">El estado se actualiza automáticamente. Si ya recibiste la confirmación, también puedes tocar «Actualizar».</p>{!status.blocked && <button type="button" onClick={() => router.push("/dashboard/liquidar")} className={`${PRIMARY} mt-5`}>Continuar trabajando<FiArrowRight /></button>}</section>}
+      {phase === "revision" && <section className={`${PANEL} mb-5`} aria-live="polite"><FiCheckCircle className="mb-3 text-emerald-500" size={32} /><h2 className="text-xl font-bold">{request.tiene_comprobante ? "¡Listo! Recibimos tu comprobante" : "Estamos verificando tu pago"}</h2>{request.acceso_temporal && request.pre_activada_hasta ? <p className="mt-2 text-base leading-relaxed">Ya puedes seguir trabajando. Tienes acceso hasta el <strong>{date(request.pre_activada_hasta)}</strong> mientras se confirma el pago; al confirmarse se suman los 30 días.</p> : <p className="mt-2 text-base leading-relaxed">Te avisaremos aquí cuando se confirme el pago.</p>}<p className="mt-3 text-sm text-slate-500 dark:text-slate-400">No necesitas volver a transferir ni enviar otro comprobante. Código: {request.codigo}</p>{!status.blocked && <button type="button" onClick={() => router.push("/dashboard/liquidar")} className={`${PRIMARY} mt-5`}>Seguir trabajando<FiArrowRight /></button>}</section>}
 
       {phase === "confirmada" && <section className={`${PANEL} mb-5`} aria-live="polite"><FiCheckCircle className="mb-3 text-emerald-500" size={28} /><h2 className="text-xl font-bold">Pago confirmado</h2><p className="mt-2 text-sm text-slate-500 dark:text-slate-400">{status.blocked ? "Este pago está confirmado, pero el acceso actual requiere revisión. Contacta a soporte antes de volver a pagar." : <>Tu membresía tiene vigencia hasta el <strong>{date(membership.fecha_vencimiento)}</strong>.</>}</p>{!status.blocked && <button type="button" onClick={() => router.push("/dashboard/liquidar")} className={`${PRIMARY} mt-5`}>Continuar trabajando<FiArrowRight /></button>}</section>}
 
       {phase === "cerrada" && request.estado !== "cancelada" && <div className={`mb-5 rounded-2xl border p-4 text-sm ${TONES.amber}`}><p className="font-bold">{request.estado === "expirada" ? "La solicitud anterior venció" : "El pago necesita revisión"}</p>{request.motivo_rechazo && <p className="mt-1">{request.motivo_rechazo}</p>}<p className="mt-2">{requiresHelp ? "Si ya transferiste, contacta a soporte antes de pagar nuevamente." : "Si todavía no transferiste, puedes iniciar una nueva renovación mensual. Si ya pagaste, contacta a soporte."}</p></div>}
 
-      {["renovar", "cerrada", "confirmada"].includes(phase) && <section className={PANEL} aria-label="Renovación mensual"><div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="text-lg font-bold">Renovación mensual</h2><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Acceso completo por 30 días</p></div><p className="text-3xl font-black tracking-tight">{monthly ? formatMoney(monthly.precio) : "No disponible"}</p></div><div className="my-5 rounded-2xl bg-slate-50 p-4 text-sm dark:bg-slate-800"><p className="text-slate-500 dark:text-slate-400">Al confirmar el pago, tu membresía quedaría hasta</p><p className="mt-1 text-lg font-bold">{date(membership.renovacion_mensual.hasta)}</p><p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Conservas los días vigentes. Si ya venció, los 30 días empiezan al confirmar la renovación.</p></div><button type="button" onClick={renew} disabled={disabled || !monthly || requiresHelp || (phase === "confirmada" && status.blocked)} className={PRIMARY}>{busy === "renew" ? <FiLoader className="animate-spin" /> : <FiArrowRight />}{busy === "renew" ? "Preparando renovación…" : phase === "confirmada" ? "Renovar otros 30 días" : "Renovar membresía"}</button>{requiresHelp && <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">Primero verifica con soporte la transferencia anterior para evitar un pago duplicado.</p>}</section>}
+      {["renovar", "cerrada", "confirmada"].includes(phase) && <section className={PANEL} aria-label="Renovación mensual"><div className="flex flex-wrap items-center justify-between gap-4"><div><h2 className="text-lg font-bold">Pagar membresía</h2><p className="mt-1 text-sm text-slate-500 dark:text-slate-400">30 días de acceso completo</p></div><p className="text-3xl font-black tracking-tight">{monthly ? formatMoney(monthly.precio) : "No disponible"}</p></div><div className="my-5 rounded-2xl bg-slate-50 p-4 text-sm dark:bg-slate-800"><p className="text-slate-500 dark:text-slate-400">Al confirmar el pago, tu membresía quedaría hasta</p><p className="mt-1 text-lg font-bold">{date(membership.renovacion_mensual.hasta)}</p><p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Conservas los días vigentes. Si ya venció, los 30 días empiezan al confirmar la renovación.</p></div><button type="button" onClick={renew} disabled={disabled || !monthly || requiresHelp || (phase === "confirmada" && status.blocked)} className={PRIMARY}>{busy === "renew" ? <FiLoader className="animate-spin" /> : <FiArrowRight />}{busy === "renew" ? "Preparando datos de pago…" : phase === "confirmada" ? "Pagar otros 30 días" : "Ver datos para pagar"}</button>{requiresHelp && <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">Primero verifica con soporte la transferencia anterior para evitar un pago duplicado.</p>}</section>}
     </>}
-    {support && <a href={support} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 px-4 py-3 text-sm font-bold text-emerald-700 hover:bg-emerald-50 dark:border-slate-700 dark:text-emerald-300 dark:hover:bg-emerald-950/30"><FiMessageCircle />Necesito ayuda con mi renovación</a>}
+    {support && <a href={support} target="_blank" rel="noopener noreferrer" className="mt-6 inline-flex min-h-11 w-full items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-slate-500 hover:text-emerald-700 hover:underline dark:text-slate-400 dark:hover:text-emerald-300"><FiMessageCircle />¿Problemas con el pago? Escríbenos</a>}
     <p className="mt-5 text-center text-xs text-slate-500 dark:text-slate-400">La membresía corresponde únicamente a esta ruta.</p>
   </div>;
 }

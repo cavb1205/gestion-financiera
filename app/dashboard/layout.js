@@ -51,6 +51,9 @@ import OnboardingWizard from "../components/OnboardingWizard";
 import GlobalSearch from "../components/GlobalSearch";
 import HelpMenu from "../components/HelpMenu";
 import OfflineBanner from "../components/OfflineBanner";
+import { MembresiaFranja, MembresiaVentana } from "../components/MembresiaAviso";
+import { avisoMembresia } from "../utils/membresia.mjs";
+import { getAppDateString } from "../utils/datetime";
 
 const workerAllowedPaths = ['/dashboard/liquidar', '/dashboard/recaudos', '/dashboard/cierre-caja', '/dashboard/ventas', '/dashboard/clientes', '/dashboard/gastos', '/dashboard/perfil', '/dashboard/publicidad', '/dashboard/membresias'];
 
@@ -273,9 +276,6 @@ export default function DashboardLayout({ children }) {
   }, [loading, isAuthenticated, isWorker, pathname, router]);
 
   const [isExpired, setIsExpired] = useState(false);
-  const [isGrace, setIsGrace] = useState(false);
-  const [daysRemaining, setDaysRemaining] = useState(null);
-  const [graceDaysRemaining, setGraceDaysRemaining] = useState(null);
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
@@ -289,9 +289,6 @@ export default function DashboardLayout({ children }) {
     if (selectedStore) {
       if (selectedStore.vencida_manualmente) {
         setIsExpired(true);
-        setIsGrace(false);
-        setDaysRemaining(0);
-        setGraceDaysRemaining(0);
         return;
       }
       // Parsear fecha_vencimiento como medianoche local (sin distorsión de zona horaria)
@@ -316,27 +313,16 @@ export default function DashboardLayout({ children }) {
         && preactivadaHasta >= hoy;
       if (preactivadaVigente) {
         setIsExpired(false);
-        setIsGrace(false);
-        setDaysRemaining(null);
-        setGraceDaysRemaining(Math.ceil((preactivadaHasta - hoy) / (1000 * 60 * 60 * 24)) + 1);
         return;
       }
 
       // Espejo exacto del backend: pendiente_pago = vencimiento+1d, vencida = vencimiento+2d
-      const pendientePagoDate = new Date(vencimiento);
-      pendientePagoDate.setDate(pendientePagoDate.getDate() + 1);
       const vencidaDate = new Date(vencimiento);
       vencidaDate.setDate(vencidaDate.getDate() + 2);
 
-      const diffDays = Math.ceil((vencimiento - hoy) / (1000 * 60 * 60 * 24));
-      const grace = hoy >= pendientePagoDate && hoy < vencidaDate;
-      const graceDays = Math.ceil((vencidaDate - hoy) / (1000 * 60 * 60 * 24));
       const expired = hoy >= vencidaDate;
 
       setIsExpired(expired);
-      setIsGrace(grace);
-      setDaysRemaining(diffDays);
-      setGraceDaysRemaining(graceDays);
 
       if (expired && !isWorker && !isRoot) {
         // Admins: solo dashboard y membresías para poder renovar.
@@ -346,9 +332,6 @@ export default function DashboardLayout({ children }) {
       }
     } else {
       setIsExpired(false);
-      setIsGrace(false);
-      setDaysRemaining(null);
-      setGraceDaysRemaining(null);
     }
   }, [selectedStore, pathname, router, isWorker, isRoot]);
 
@@ -384,25 +367,27 @@ export default function DashboardLayout({ children }) {
             <FiShield className="text-rose-500" size={36} />
           </div>
           <h1 className="text-2xl font-black text-slate-800 dark:text-white tracking-tight mb-3">
-            Acceso Suspendido
+            {manuallyExpired ? 'Membresía suspendida' : 'La membresía venció'}
           </h1>
-          <p className="text-sm font-bold text-slate-500 dark:text-slate-400 leading-relaxed mb-6">
-            La suscripción de <span className="text-slate-700 dark:text-slate-200">{selectedStore?.tienda?.nombre}</span> {manuallyExpired ? 'fue vencida manualmente. El bloqueo es inmediato, sin período de gracia. Tus clientes, créditos y recaudos se conservan.' : 'ha vencido.'} Activa un plan para reactivar el acceso.
+          <p className="text-base text-slate-600 dark:text-slate-300 leading-relaxed mb-6">
+            {manuallyExpired
+              ? <>La membresía de <strong className="text-slate-800 dark:text-white">{selectedStore?.tienda?.nombre}</strong> fue suspendida. Escríbenos para revisarla. Tus clientes, créditos y pagos se conservan.</>
+              : <>Para seguir trabajando en <strong className="text-slate-800 dark:text-white">{selectedStore?.tienda?.nombre}</strong>, paga la membresía y sube la foto del comprobante. <strong className="text-slate-800 dark:text-white">El acceso se reactiva apenas lo envías.</strong></>}
           </p>
           <button
             onClick={() => router.push('/dashboard/membresias')}
-            className="w-full px-8 py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-black text-xs uppercase tracking-widest transition-all active:scale-95 mb-3"
+            className="w-full min-h-14 px-8 py-4 bg-indigo-600 hover:bg-indigo-500 text-white rounded-2xl font-bold text-base transition-all active:scale-95 mb-3 inline-flex items-center justify-center gap-2"
           >
-            Activar / Renovar Plan
+            <FiDollar size={18} /> {manuallyExpired ? 'Ver membresía' : 'Pagar ahora'}
           </button>
           {waSoporte && (
             <a
               href={waSoporte}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full flex items-center justify-center gap-2 px-8 py-3 bg-emerald-50 dark:bg-emerald-900/20 text-emerald-600 dark:text-emerald-400 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all active:scale-95 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 mb-3"
+              className="w-full flex items-center justify-center gap-2 px-8 py-3 text-emerald-700 dark:text-emerald-400 font-semibold text-sm mb-3 hover:underline"
             >
-              <FiMessageCircle size={14} /> ¿Necesitas ayuda? Escríbenos
+              <FiMessageCircle size={16} /> ¿Problemas con el pago? Escríbenos
             </a>
           )}
           <button
@@ -422,18 +407,11 @@ export default function DashboardLayout({ children }) {
     );
   }
 
-  const isTrial = selectedStore?.membresia?.nombre === 'Prueba';
-  const showMembershipBadge = isAdmin && !isExpired && daysRemaining !== null && (isTrial || isGrace || daysRemaining <= 3);
-  const badgeColor = isGrace || (daysRemaining !== null && daysRemaining <= 3)
-    ? { pill: 'bg-rose-500', text: 'text-rose-600 dark:text-rose-400', bg: 'bg-rose-50 dark:bg-rose-500/10', border: 'border-rose-200 dark:border-rose-500/20' }
-    : { pill: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-400', bg: 'bg-amber-50 dark:bg-amber-500/10', border: 'border-amber-200 dark:border-amber-500/20' };
-  const badgeLabel = isGrace
-    ? `Gracia · ${graceDaysRemaining} día${graceDaysRemaining !== 1 ? 's' : ''} para bloqueo`
-    : daysRemaining <= 0
-      ? `Vence hoy · ${graceDaysRemaining} día${graceDaysRemaining !== 1 ? 's' : ''} para el bloqueo`
-      : isTrial
-        ? `Prueba · ${daysRemaining} día${daysRemaining !== 1 ? 's' : ''} restante${daysRemaining !== 1 ? 's' : ''}`
-        : `Plan vence en ${daysRemaining} día${daysRemaining !== 1 ? 's' : ''}`;
+  // Aviso de vencimiento: lo ven administradores y cobradores (antes solo admins y desde 3 días).
+  const zonaRuta = selectedStore?.tienda?.zona_horaria || 'America/Santiago';
+  const hoyRuta = getAppDateString(0, new Date(), zonaRuta);
+  const avisoMem = selectedStore && !rootAdminMode ? avisoMembresia(selectedStore, hoyRuta) : null;
+  const mostrarAvisoMem = !!avisoMem && avisoMem.nivel !== 'bloqueada' && !pathname.startsWith('/dashboard/membresias');
 
   const isActive = (path) => {
     if (path.startsWith('/dashboard/admin')) return isRootNavigationActive(pathname, path);
@@ -488,21 +466,6 @@ export default function DashboardLayout({ children }) {
           </button>
         </div>
       </div>
-
-      {/* Mobile — Banner trial/vencimiento */}
-      {showMembershipBadge && (
-        <div className={`md:hidden ${badgeColor.bg} border-b ${badgeColor.border} px-4 py-2 flex items-center justify-between gap-3`}>
-          <div className="flex items-center gap-2 min-w-0">
-            <div className={`w-1.5 h-1.5 rounded-full ${badgeColor.pill} shrink-0 animate-pulse`} />
-            <span className={`text-[10px] font-black uppercase tracking-widest ${badgeColor.text} truncate`}>
-              {badgeLabel}
-            </span>
-          </div>
-          <Link href="/dashboard/membresias" className={`shrink-0 px-3 py-1 rounded-lg ${badgeColor.pill} text-white text-[9px] font-black uppercase tracking-widest`}>
-            Activar
-          </Link>
-        </div>
-      )}
 
       {/* Mobile Sidebar Overlay */}
       {isMobileMenuOpen && (
@@ -766,29 +729,6 @@ export default function DashboardLayout({ children }) {
               </div>
             </div>
 
-            {/* Badge trial / vencimiento */}
-            {showMembershipBadge && (
-              <Link
-                href="/dashboard/membresias"
-                className={`flex items-center justify-between gap-2 mb-4 px-3.5 py-2.5 rounded-2xl ${badgeColor.bg} border ${badgeColor.border} hover:opacity-80 transition-opacity group`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className={`w-1.5 h-1.5 rounded-full ${badgeColor.pill} shrink-0 animate-pulse`} />
-                  <div className="min-w-0">
-                    <p className={`text-[9px] font-black uppercase tracking-widest ${badgeColor.text} truncate`}>
-                      {isGrace ? 'Período de gracia' : isTrial ? 'Prueba gratuita' : 'Plan por vencer'}
-                    </p>
-                    <p className={`text-[10px] font-black ${badgeColor.text}`}>
-                      {badgeLabel}
-                    </p>
-                  </div>
-                </div>
-                <span className={`shrink-0 px-2.5 py-1 rounded-xl ${badgeColor.pill} text-white text-[9px] font-black uppercase tracking-widest`}>
-                  Activar
-                </span>
-              </Link>
-            )}
-
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => router.push("/select-store")}
@@ -888,8 +828,21 @@ export default function DashboardLayout({ children }) {
             </div>
           )}
           <div className="max-w-full mx-auto px-4 md:px-8 pb-10 pt-0">
+            {mostrarAvisoMem && (
+              <MembresiaFranja aviso={avisoMem} ruta={selectedStore?.tienda?.nombre} zona={zonaRuta} />
+            )}
             {children}
           </div>
+          {mostrarAvisoMem && !isRoot && (
+            <MembresiaVentana
+              aviso={avisoMem}
+              ruta={selectedStore?.tienda?.nombre}
+              zona={zonaRuta}
+              tiendaId={selectedStore?.tienda?.id}
+              hoy={hoyRuta}
+              onPagar={() => router.push('/dashboard/membresias')}
+            />
+          )}
         </main>
 
       </div>
