@@ -459,7 +459,7 @@ export default function LiquidarCreditosPage() {
                <div className="mb-6">
                   <SinRegistroAviso resumen={sinRegistro} mostrarCompleto
                      titulo={`Faltan ${textoCreditos(sinRegistro.cantidad)} por registrar`}
-                     descripcion="Tienen cuota este día y todavía no tienen pago ni falla. Antes de terminar la jornada, registra el pago o la falla de cada uno." />
+                     descripcion={`Tienen cuota este día y todavía no tienen pago ni falla. Antes de terminar la jornada, registra el pago o la falla de cada uno.${isWorker ? " No podrás cerrar la caja hasta registrarlos todos." : ""}`} />
                </div>
             )}
             {/* Global Metrics Area */}

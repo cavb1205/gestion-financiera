@@ -288,6 +288,8 @@ function CierreCajaRuta({ selectedStore, user }) {
   const sinRegistro = resumenDia?.fecha_consulta === selectedDate ? resumenDia.sin_registro : null;
   const claveSinRegistro = sinRegistro?.cantidad ? `${sinRegistro.fecha}:${sinRegistro.cantidad}` : null;
   const faltaConfirmar = Boolean(claveSinRegistro) && confirmadoSinRegistro !== claveSinRegistro;
+  // El cobrador no puede cerrar con clientes sin liquidar (lo decide el servidor).
+  const bloqueadoPorPendientes = validacion?.codigo === "pendientes_por_liquidar";
   const puedeRegistrar = !loadingResumen && !resumenError && validacion?.puede_registrar === true && !faltaConfirmar;
   const motivoBloqueo = resumenError || (!selectedDate ? "Selecciona una fecha para verificar el cierre."
     : loadingResumen || !validacion ? "Verificando si se puede cerrar esta fecha…"
@@ -344,13 +346,20 @@ function CierreCajaRuta({ selectedStore, user }) {
 
         {sinRegistro?.cantidad > 0 && (
           <div className="mb-8">
-            <SinRegistroAviso resumen={sinRegistro}
-              descripcion={validacion?.puede_registrar
-                ? "Tenían cuota ese día y no tienen pago ni falla. Lo correcto es registrar el pago o la falla de cada uno en Liquidar antes de cerrar."
-                : "Tenían cuota ese día y no tienen pago ni falla. Regístralos en Liquidar."}>
+            <SinRegistroAviso resumen={sinRegistro} tono={bloqueadoPorPendientes ? "bloqueo" : "aviso"}
+              titulo={bloqueadoPorPendientes
+                ? `No puedes cerrar la caja: ${sinRegistro.cantidad === 1 ? "falta 1 cliente" : `faltan ${sinRegistro.cantidad} clientes`} por liquidar`
+                : undefined}
+              descripcion={bloqueadoPorPendientes
+                ? "Cada cliente con cuota hoy necesita su pago o su falla registrados. Si el cliente no pagó, registra la falla con el motivo. Cuando termines, vuelve aquí y el cierre se habilitará."
+                : validacion?.puede_registrar
+                  ? "Tenían cuota ese día y no tienen pago ni falla. Lo correcto es registrar el pago o la falla de cada uno en Liquidar antes de cerrar."
+                  : "Tenían cuota ese día y no tienen pago ni falla. Regístralos en Liquidar."}>
               <div className="flex flex-wrap items-center gap-4">
                 <Link href="/dashboard/liquidar" onClick={() => localStorage.setItem("liquidarFecha", sinRegistro.fecha)}
-                  className="font-semibold text-amber-900 underline underline-offset-2 dark:text-amber-200">Ir a Liquidar</Link>
+                  className={bloqueadoPorPendientes
+                    ? "inline-flex items-center rounded-xl bg-rose-600 px-4 py-2 font-bold text-white hover:bg-rose-500"
+                    : "font-semibold text-amber-900 underline underline-offset-2 dark:text-amber-200"}>Ir a Liquidar</Link>
                 {validacion?.puede_registrar && (
                   <label className="flex items-center gap-2 font-medium">
                     <input type="checkbox" className="h-4 w-4 accent-amber-600" disabled={creating}
