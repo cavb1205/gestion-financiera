@@ -607,6 +607,8 @@ Busca el documento en **otras rutas del mismo administrador** para precargar el 
 
 ### Campos calculados de `VentaDetailSerializer`
 
+`cronograma` (solo en `GET /ventas/<pk>/`; `null` en créditos diarios y dentro de otros listados): calendario cuota por cuota de los créditos semanales y mensuales (`Ventas/calendario.py::cronograma_venta`). `{fecha_consulta, plazo, cuotas[] {numero, fecha, valor, abonado, pendiente, estado, pagada_el}}`; los abonos se aplican de la cuota más antigua a la más nueva; `estado` ∈ pagada, vencida, hoy, parcial, pendiente; `pagada_el` es la fecha del abono con el que la cuota quedó completa.
+
 | Campo | Fórmula |
 |-------|---------|
 | `total_a_pagar` | `valor_venta + (interes/100) × valor_venta` |
