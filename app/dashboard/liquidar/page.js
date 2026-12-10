@@ -106,6 +106,31 @@ export default function LiquidarCreditosPage() {
       }
    }, [isWorker, tiendaId, selectedStore?.tienda?.zona_horaria]);
 
+   // El cobrador solo liquida el día de hoy: si la pantalla queda abierta y cambia el día
+   // (pasada la medianoche de la ruta), pasa sola a la fecha nueva.
+   const zonaRuta = selectedStore?.tienda?.zona_horaria;
+   const cambioDeDia = useCallback(() => {
+      if (!isWorker || !selectedDate) return false;
+      const hoyRuta = getAppDateString(0, new Date(), zonaRuta);
+      if (hoyRuta === selectedDate) return false;
+      setSelectedDate(hoyRuta);
+      toast.info(`Empezó un nuevo día (${hoyRuta}): la lista se actualizó a hoy.`);
+      return true;
+   }, [isWorker, selectedDate, zonaRuta]);
+
+   useEffect(() => {
+      if (!isWorker) return undefined;
+      const revisar = () => { if (document.visibilityState === "visible") cambioDeDia(); };
+      const reloj = setInterval(revisar, 60000);
+      document.addEventListener("visibilitychange", revisar);
+      window.addEventListener("focus", revisar);
+      return () => {
+         clearInterval(reloj);
+         document.removeEventListener("visibilitychange", revisar);
+         window.removeEventListener("focus", revisar);
+      };
+   }, [isWorker, cambioDeDia]);
+
    // Verificar/solicitar permiso GPS (solo workers)
    useEffect(() => {
       if (!isWorker || typeof navigator === "undefined" || !navigator.geolocation) {
@@ -289,7 +314,7 @@ export default function LiquidarCreditosPage() {
    };
 
    const handleAbonar = (credito) => {
-      if (!puedeRegistrar) return;
+      if (!puedeRegistrar || cambioDeDia()) return;
       const valorAbono = Math.min(parseMoney(credito.saldo_actual), parseMoney(credito.valor_cuota));
       const abono = {
          fecha_recaudo: selectedDate,
@@ -310,7 +335,7 @@ export default function LiquidarCreditosPage() {
    };
 
    const handleReportarFalla = (credito) => {
-      if (!puedeRegistrar) return;
+      if (!puedeRegistrar || cambioDeDia()) return;
       if (!permiteFalla(credito)) {
          toast.info(etiquetaFalla(credito, vistaPrevia));
          return;

@@ -689,6 +689,8 @@ Cada vez que se crea, edita o borra un recaudo, el backend reevalúa `estado_ven
 `Visita_Blanco`: `id`, `tipo_falla`, `comentario`.
 **Tipos de falla**: `Casa o Local Cerrado` · `Cliente no Tiene Dinero` · `Cliente de Viaje` · `Cliente no Aparece` · `Cliente Enfermo` · `Otro Motivo`.
 
+**Cobrador solo hoy:** un usuario que no administra la ruta solo puede registrar (pago o falla), corregir o borrar recaudos con `fecha_recaudo` igual a hoy de la ruta, y no puede mover un recaudo a otra fecha. Si no, `403 {error, code: 'solo_hoy_cobrador', hoy}`. Los administradores siguen pudiendo registrar días anteriores.
+
 ### `POST /recaudos/create/`
 **Body**
 ```json
