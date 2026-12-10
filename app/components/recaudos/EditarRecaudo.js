@@ -9,7 +9,9 @@ import { apiFetch, getApiError } from "../../utils/api";
 
 export default function EditarRecaudo({ editingRecaudo, onEditar, onClose }) {
   const [isSaving, setIsSaving] = useState(false);
-  const { selectedStore } = useAuth();
+  const { selectedStore, user } = useAuth();
+  // El cobrador corrige el valor de los recaudos de hoy, pero no puede moverlos a otra fecha.
+  const isWorker = !(user?.is_staff || user?.is_superuser);
   const [formData, setFormData] = useState({
     fecha_recaudo: "",
     valor_recaudo: "",
@@ -89,9 +91,12 @@ export default function EditarRecaudo({ editingRecaudo, onEditar, onClose }) {
                       type="date"
                       value={formData.fecha_recaudo}
                       onChange={(e) => setFormData({ ...formData, fecha_recaudo: e.target.value })}
-                      className="w-full pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700 rounded-2xl text-[13px] font-black text-slate-800 dark:text-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all outline-none"
+                      readOnly={isWorker}
+                      aria-describedby={isWorker ? "fecha-recaudo-ayuda" : undefined}
+                      className="w-full read-only:cursor-not-allowed read-only:opacity-70 pl-14 pr-6 py-4 bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700 rounded-2xl text-[13px] font-black text-slate-800 dark:text-white focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition-all outline-none"
                    />
                 </div>
+                {isWorker && <p id="fecha-recaudo-ayuda" className="ml-2 text-xs text-slate-500 dark:text-slate-400">Como cobrador solo puedes corregir el valor; la fecha es la de hoy.</p>}
              </div>
 
              <div className="space-y-3">
